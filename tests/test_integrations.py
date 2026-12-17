@@ -513,6 +513,16 @@ def test_garmin_question_then_defaults(tmp_path):
     assert h.list()[0]["recommended_reason"].startswith("Uploads here can sync")
 
 
+def test_forwarded_service_is_queued_to_fix_garmins_copy(tmp_path):
+    """Garmin forwards to intervals.icu: its job only ever updates Garmin's copy, so it runs with its own auto off.
+    TrainingPeaks has no way to update, so it is left alone."""
+    h, g, tpc, icuc = make_hub(tmp_path, garmin_linked=True)
+    h.set_syncs_to(["intervals", "trainingpeaks"])
+    h.set_auto("garmin", True)
+    assert not h.auto("intervals") and not h.auto("trainingpeaks")
+    assert h.after_ride("r1") == ["garmin", "intervals"]
+
+
 def test_connect_then_upload_this_ride_and_targets(tmp_path):
     h, g, tpc, icuc = make_hub(tmp_path)
     t = h.targets("r1")

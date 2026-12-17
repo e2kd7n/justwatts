@@ -28,6 +28,7 @@ SYNC_QUESTION = {"id": "garmin_syncs", "text": "Does your Garmin account already
                              {"id": "other", "label": "other"}]}
 DUP_WARNING = "Garmin already syncs to {name}. Uploading to both makes duplicates."
 FIT_LABEL = "upload the .fit file manually"
+UPDATES_FORWARDED = ("strava", "intervals")  # find Garmin's copy and update it (TrainingPeaks cannot: no API)
 
 
 class Integrations:
@@ -179,6 +180,8 @@ class Integrations:
             return []
         try:
             svcs = [s for s, c in self.conns.items() if c.uploads and self.connected(s) and self.auto(s)]
+            # a service Garmin forwards to only ever updates Garmin's copy (name, type), never uploads: queue it too
+            svcs += [s for s in self.forwarded() if s in UPDATES_FORWARDED and s not in svcs and self.connected(s)]
             if svcs:
                 self.runner.enqueue(rid, svcs)
             return svcs
