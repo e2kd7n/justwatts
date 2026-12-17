@@ -165,6 +165,16 @@ function garmin({ fetch, now = () => Date.now() / 1000, sleep = realSleep }) {
       }
       await put(us, `/activity-service/activity/${id}`, fields);
     } catch { /* the ride is on Garmin; the name is a nicety */ }
+    try {  // the ride's picture, unless the activity already has one
+      const png = meta.ride_id && await us.file(`img:${meta.ride_id}`);
+      if (!png) return;
+      const act = (await get(us, `/activity-service/activity/${id}`)).json || {};
+      if (((act.metadataDTO || {}).activityImages || []).length) return;
+      const mp = multipart({}, 'file', `${meta.ride_id}.png`, png, 'image/png');
+      const s = await token(us);
+      await call(fetch, `${API}/activity-service/activity/${id}/image`, { method: 'POST', body: mp.body,
+        headers: { ...NATIVE, Accept: 'application/json', Authorization: `Bearer ${s.di_token}`, 'Content-Type': mp.type } });
+    } catch { /* best effort */ }
   }
   const piece = p => p.then(r => ({ ok: true, json: r.json }), e => ({ ok: false, error: e.message, kind: e.kind }));
 

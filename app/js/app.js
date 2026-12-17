@@ -130,7 +130,9 @@ const conn = createConnect({ $, F, WEB, toast,
       const det = await (await F(`/api/rides/${id}/detail`)).json();
       description = summaryText(det, null, det?.meta?.description || det?.description, settings.creditLine !== false, settings.publishStats !== false);
     } catch { description = ''; }
-    return { bytes: new Uint8Array(data), name: rideName(r, settings.publishName), kind: rideKind(r), description, start: t0, duration: r.samples.length,
+    let image = null;  // the share card, attached to the Garmin activity
+    try { const blob = await shareCard(r); image = blob ? new Uint8Array(await blob.arrayBuffer()) : null; } catch { image = null; }
+    return { bytes: new Uint8Array(data), name: rideName(r, settings.publishName), kind: rideKind(r), description, image, start: t0, duration: r.samples.length,
       local: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` };
   },
   downloadFit: id => fileLink('fit', id),
@@ -1087,8 +1089,8 @@ $('#gImport').onclick = async () => {
 { const u = new URLSearchParams(globalThis.location?.search || ''); if (u.get('strava') === 'connected') { toast('Strava connected'); track('integration_connect', { service: 'strava', ok: 1 }); } if (u.get('strava_error')) toast('Strava: ' + u.get('strava_error')); }
 
 /* ---------- share card (rendered here; Strava's API cannot take photos) ---------- */
-async function shareCard() {
-  const r = openRide; if (!r) return null;
+async function shareCard(r = openRide) {
+  if (!r) return null;
   const d = await (await F(`/api/rides/${r.id}/detail`)).json(), m = d.summary;
   const W = 1080, H = 1080, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const c = cv.getContext('2d');

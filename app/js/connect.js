@@ -85,6 +85,7 @@ export function createConnect({ $, F, WEB, toast, fitOf, downloadFit, onPlanned 
     const q = { ride: rid, name: f.name || 'Just Watts ride', start: String(f.start || ''), duration: String(f.duration || ''), local: f.local || '',
       kind: f.kind || 'indoor', description: f.description || '' };
     if (services) q.services = services.join(',');
+    if (f.image) await call('POST', null, 'image', { ride: rid }, f.image);  // before the upload: Garmin's job attaches it
     return call('POST', null, 'upload', q, f.bytes);
   }
 

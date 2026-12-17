@@ -389,6 +389,18 @@ async function call(handler, method, url, { body, headers = {} } = {}) {
   const put = JSON.parse(fg.calls.find(x => x.method === 'PUT').body);
   eq([put.activityName, put.activityTypeDTO.typeKey, put.description], ['Sweet Spot 3x8', 'indoor_cycling', meta.description], 'garmin: name, type, description');
   ok(!fg.calls.some(x => x.url.includes('upload-service')), 'garmin: no upload');
+  // the ride's picture goes on the activity, unless it already has one
+  await store.putFile('img:r1', Buffer.from('\x89PNG fake'));
+  const fi2 = fakeFetch([['GET', '/activitylist-service/', json(200, [{ activityId: 9001, startTimeGMT: '2026-12-17 07:00:10', elapsedDuration: 3600 }])],
+    ['GET', '/activity-service/activity/9001', json(200, { description: null, metadataDTO: { activityImages: [] } })],
+    ['PUT', '/activity-service/activity/9001', json(200, {})], ['POST', '/activity-service/activity/9001/image', json(200, { imageId: 'x' })]]);
+  await garmin({ fetch: fi2, sleep: async () => {} }).upload(store, FIT, meta);
+  const img = fi2.calls.find(x => x.method === 'POST' && x.url.includes('/image'));
+  ok(img && Buffer.from(img.body).toString('latin1').includes('PNG fake'), 'garmin: picture attached');
+  const fi3 = fakeFetch([['GET', '/activitylist-service/', json(200, [{ activityId: 9001, startTimeGMT: '2026-12-17 07:00:10', elapsedDuration: 3600 }])],
+    ['GET', '/activity-service/activity/9001', json(200, { metadataDTO: { activityImages: [{ imageId: 'a' }] } })], ['PUT', '/activity-service/', json(200, {})]]);
+  await garmin({ fetch: fi3, sleep: async () => {} }).upload(store, FIT, meta);
+  ok(!fi3.calls.some(x => x.url.includes('/image')), 'garmin: an existing picture is kept');
 }
 
 // ---------- planned: same fixtures as Python, and core.js must read the result ----------
