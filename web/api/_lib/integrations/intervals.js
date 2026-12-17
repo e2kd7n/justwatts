@@ -6,6 +6,7 @@
 const { AUTH, BLOCKED, TEMPORARY, IntegrationError, kindForStatus, retryAfter, call, multipart } = require('./base');
 const P = require('./planned');
 const I = require('./importing');
+const PUB = require('./publish');
 
 const BASE = 'https://intervals.icu/api/v1';
 const UA = 'Mozilla/5.0 (compatible; JustWatts/0.1; +https://justwatts.com)';
@@ -41,7 +42,25 @@ function intervals({ fetch }) {
       return { connected: true, ...(await this.status(us)) };
     },
     async disconnect(us) { await us.setSecret('intervals', null); },
-    async upload(us, fit, meta) {
+    async findActivity(us, startMs, durS) {
+      if (!startMs) return null;
+      const s = await creds(us), iso = ms => new Date(ms).toISOString().slice(0, 19);
+      const q = new URLSearchParams({ oldest: iso(startMs - 864e5), newest: iso(startMs + 864e5) });  // local times there: a day either side
+      const raw = (await api('GET', `/athlete/${encodeURIComponent(s.athlete_id)}/activities?${q}`, s.api_key)).json;
+      return PUB.bestMatch(startMs, durS, (Array.isArray(raw) ? raw : []).filter(a => a && a.id != null).map(a => [String(a.id), PUB.parseTimeMs(a.start_date), a.elapsed_time]));
+    },
+    async updateActivity(us, id, fields) {
+      const s = await creds(us);
+      await api('PUT', `/activity/${encodeURIComponent(id)}`, s.api_key, JSON.stringify(fields), { 'Content-Type': 'application/json' });
+    },
+    async upload(us, fit, meta = {}) {
+      const typ = PUB.INTERVALS_TYPE[PUB.kindOf(meta)];
+      const found = await this.findActivity(us, meta.start_ms, meta.duration_s);
+      if (found) {
+        await this.updateActivity(us, found, { name: meta.name || 'Just Watts ride', ...typ });
+        return { activity_id: found, url: `https://intervals.icu/activities/${found}`, duplicate: true, adopted: true };
+      }
+      if ((meta.forwarded || []).includes('intervals')) throw new IntegrationError(TEMPORARY, "waiting for Garmin's copy to reach intervals.icu");
       const s = await creds(us);
       const q = new URLSearchParams({ name: meta.name || 'Just Watts ride', description: meta.description || '', external_id: meta.ride_id });
       const mp = multipart({}, 'file', meta.filename || 'ride.fit', fit);
@@ -49,6 +68,7 @@ function intervals({ fetch }) {
       const b = r.json, acts = b && !Array.isArray(b) ? b.activities : Array.isArray(b) ? b : null;
       const first = acts && acts.length ? acts[0] : (b && !Array.isArray(b) ? b : {});
       const id = (first || {}).id || null;
+      if (id && r.status !== 200) { try { await this.updateActivity(us, id, typ); } catch { /* the FIT says cycling; type is a nicety */ } }
       return { activity_id: id, url: id ? `https://intervals.icu/activities/${id}` : null, duplicate: r.status === 200 };
     },
     async importProfile(us) {

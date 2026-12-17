@@ -123,7 +123,14 @@ const conn = createConnect({ $, F, WEB, toast,
   fitOf: async id => {  // web: the FIT the page posts to the integration functions
     const r = await (await F('/api/rides/' + id)).json(), data = await B.exportFile(id, 'fit'); if (!data || !r?.samples) return null;
     const t0 = r.start || r.samples[0][0], d = new Date(t0), p = n => String(n).padStart(2, '0');
-    return { bytes: new Uint8Array(data), name: r.name, start: t0, duration: r.samples.length,
+    // the activity's name, kind and description, as the local server makes them (Settings, Publishing)
+    const [{ rideName, rideKind }, { summaryText }] = await Promise.all([import('./publish.js'), import('./web/history.js')]);
+    let description = '';
+    try {
+      const det = await (await F(`/api/rides/${id}/detail`)).json();
+      description = summaryText(det, null, det?.meta?.description || det?.description, settings.creditLine !== false, settings.publishStats !== false);
+    } catch { description = ''; }
+    return { bytes: new Uint8Array(data), name: rideName(r, settings.publishName), kind: rideKind(r), description, start: t0, duration: r.samples.length,
       local: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` };
   },
   downloadFit: id => fileLink('fit', id),

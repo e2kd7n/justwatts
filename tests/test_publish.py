@@ -161,6 +161,16 @@ def test_publishing_settings_are_validated(srv):
     assert srv.server.update_settings({"publishName": "{category} {duration}"})["settings"]["publishName"] == "{category} {duration}"
 
 
+def test_js_twin_agrees(node):
+    from conftest import REPO, run_node
+    cases = [(ride(watts=w), t) for w in (120, 170, 200, 230, 255, 280, 400) for t in ("{workout}", "{workout} · {category}")]
+    cases += [(ride(name="Just ride", watts=170, n=3900), "{workout}"), (ride(course={"name": "Hawk Hill"}), "{kind}: {workout}"),
+              (ride(), "{nope}"), (ride(n=100), "{workout}")]
+    js = run_node(node, REPO / "tests" / "js" / "publish_bridge.mjs", [{"ride": r, "template": t} for r, t in cases])
+    for (r, t), j in zip(cases, js):
+        assert j == {"kind": P.kind(r), "category": P.category(r), "name": P.name(r, t)}, (t, r["name"])
+
+
 def test_logs_never_leave_with_a_publish(tmp_path):
     """Uploads carry the FIT, the name, the description and the chart; never the ride's events or any log."""
     from justwatts.config import Config

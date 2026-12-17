@@ -84,9 +84,11 @@ export function trends(rows, weeks = 12, today = new Date()) {
   return { weeks: buckets, ftp_history: ftpHist, best };
 }
 export const CREDIT = 'Recorded with Just Watts · https://justwatts.com';
-export function summaryText(d, link, note, credit = true) {
+// Twin of strava.py summary_text: note, numbers and intervals (stats), card link, the app line (credit).
+export function summaryText(d, link, note, credit = true, stats = true) {
   const s = d.summary, lines = [];
   if (note) lines.push(note.trim(), '');
+  if (!stats) return [...lines, ...(link ? [link] : []), ...(credit ? [CREDIT] : [])].join('\n').trim();
   lines.push(`NP ${s.np} W | avg ${s.avg_w} W | IF ${s.if.toFixed(2)} | TSS ${s.tss} | ${s.kJ} kJ` + (s.avg_hr ? ` | HR ${s.avg_hr} avg, ${s.max_hr} max` : ''));
   const work = (d.laps || []).filter(l => l.target_w && !l.free && d.ftp && l.target_w >= 0.88 * d.ftp);
   if (work.length) lines.push(`Intervals (${work.length}): ${work.slice(0, 12).map(l => l.avg_w).join(', ')} W`);

@@ -25,6 +25,7 @@
 'use strict';
 const { AUTH, BLOCKED, TEMPORARY, DUPLICATE, IntegrationError, kindForStatus, retryAfter, call, multipart, realSleep } = require('./base');
 const I = require('./importing');
+const PUB = require('./publish');
 
 const SSO = 'https://sso.garmin.com';
 const SERVICE = 'https://mobile.integration.garmin.com/gcm/ios';
@@ -127,6 +128,44 @@ function garmin({ fetch, now = () => Date.now() / 1000, sleep = realSleep }) {
     if (r.status >= 300) throw new IntegrationError(kindForStatus(r.status), `Garmin said ${r.status}`, retryAfter(r.headers));
     return r;
   }
+  // PUT JSON on connectapi (the activity editor's partial update), one forced refresh on 401
+  async function put(us, path, obj) {
+    let r;
+    for (const attempt of [0, 1]) {
+      const s = await token(us, attempt === 1);
+      r = await call(fetch, API + path, { method: 'PUT', body: JSON.stringify(obj), headers: { ...NATIVE, Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${s.di_token}` } });
+      if (r.status !== 401) break;
+    }
+    if (r.status === 401) throw new IntegrationError(AUTH, 'Garmin sign-in expired; connect Garmin again');
+    if (r.status >= 300) throw new IntegrationError(kindForStatus(r.status), `Garmin said ${r.status}`, retryAfter(r.headers));
+    return r;
+  }
+  // the Garmin activity matching a ride among the newest 20 (start within 2 min, similar duration); tries > 1 waits
+  // for Garmin to finish processing a file it just took
+  async function findActivity(us, startMs, durS, tries = 1) {
+    if (!startMs) return null;
+    for (let i = 0; i < tries; i++) {
+      try {
+        const raw = (await get(us, '/activitylist-service/activities/search/activities?start=0&limit=20')).json;
+        const hit = PUB.bestMatch(startMs, durS, (Array.isArray(raw) ? raw : []).map(a => [a.activityId, PUB.parseTimeMs(a.startTimeGMT), a.elapsedDuration || a.duration]));
+        if (hit) return hit;
+      } catch (e) { if (e.kind === AUTH) throw e; }
+      if (i < tries - 1) await sleep(5000);
+    }
+    return null;
+  }
+  // name, type and (on an activity this upload made, or one that is empty or ours) description; never fails the upload
+  async function finishActivity(us, id, meta, fresh) {
+    const fields = { activityId: String(id), activityTypeDTO: PUB.GARMIN_TYPE[PUB.kindOf(meta)] };
+    if (meta.name && meta.name !== 'Just Watts ride') fields.activityName = meta.name.slice(0, 120);
+    try {
+      if (meta.description) {
+        const cur = fresh ? null : ((await get(us, `/activity-service/activity/${id}`)).json || {}).description;
+        if (fresh || !String(cur || '').trim() || PUB.ours(cur)) fields.description = meta.description.slice(0, 2000);
+      }
+      await put(us, `/activity-service/activity/${id}`, fields);
+    } catch { /* the ride is on Garmin; the name is a nicety */ }
+  }
   const piece = p => p.then(r => ({ ok: true, json: r.json }), e => ({ ok: false, error: e.message, kind: e.kind }));
 
   return {
@@ -205,7 +244,12 @@ function garmin({ fetch, now = () => Date.now() / 1000, sleep = realSleep }) {
       const r = await get(us, `/download-service/files/activity/${id}`, { raw: true });
       try { return I.fitFromZip(r.buf); } catch (e) { throw new IntegrationError(BLOCKED, `Garmin file: ${e.message}`); }
     },
-    async upload(us, fit, meta) {
+    async upload(us, fit, meta = {}) {
+      const there = await findActivity(us, meta.start_ms, meta.duration_s);  // already on Garmin (a head unit, an earlier upload)
+      if (there) {
+        await finishActivity(us, there, meta, false);
+        return { activity_id: there, url: `https://connect.garmin.com/modern/activity/${there}`, duplicate: true, adopted: true };
+      }
       let r;
       for (const attempt of [0, 1]) {
         const s = await token(us, attempt === 1);
@@ -219,7 +263,9 @@ function garmin({ fetch, now = () => Date.now() / 1000, sleep = realSleep }) {
       if (r.status === 401) throw new IntegrationError(AUTH, 'Garmin sign-in expired; connect Garmin again');
       if (r.status >= 300) throw new IntegrationError(kindForStatus(r.status), `Garmin refused the upload (${r.status})`, retryAfter(r.headers));
       if (fails.length) throw new IntegrationError(BLOCKED, 'Garmin could not import the file: ' + JSON.stringify(fails[0]).slice(0, 200));
-      const id = det && det.successes && det.successes[0] && det.successes[0].internalId;
+      let id = det && det.successes && det.successes[0] && det.successes[0].internalId;
+      id = id || await findActivity(us, meta.start_ms, meta.duration_s, 4).catch(() => null);  // the answer often has no id yet
+      if (id) await finishActivity(us, id, meta, true);
       return { activity_id: id || null, url: id ? `https://connect.garmin.com/modern/activity/${id}` : null };
     },
   };

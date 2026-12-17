@@ -133,7 +133,8 @@ function makeHandler({ fetch = globalThis.fetch, store, key, userId, now, sleep,
         if (fit.length < 14 || fit.toString('latin1', 8, 12) !== '.FIT') return send(res, 400, { error: 'FIT file expected' });
         const num = k => (q.get(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null);
         const meta = { name: (q.get('name') || 'Just Watts ride').slice(0, 120), description: (q.get('description') || '').slice(0, 2000),
-          start_ms: num('start'), duration_s: num('duration'), local_start: (q.get('local') || '').slice(0, 19) || null, filename: `${rid}.fit` };
+          start_ms: num('start'), duration_s: num('duration'), local_start: (q.get('local') || '').slice(0, 19) || null, filename: `${rid}.fit`,
+          kind: q.get('kind') === 'virtual' ? 'virtual' : 'indoor' };
         const services = q.get('services') ? q.get('services').split(',') : null;
         return send(res, 200, await h.upload(rid, fit, meta, services));
       }

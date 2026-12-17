@@ -12,6 +12,8 @@ const { memoryStore, userStore } = L('store');
 const { garmin, setCookies, jwtExp } = L('garmin');
 const { trainingpeaks } = L('trainingpeaks');
 const { intervals } = L('intervals');
+const { strava } = L('strava');
+const PUB = L('publish');
 const { hub, DELAYS } = L('hub');
 const { makeHandler } = L('http');
 const P = L('planned');
@@ -202,7 +204,7 @@ const us = () => userStore(memoryStore(), KEY, 'u1');
   const c = clock(), raw = memoryStore(), store = userStore(raw, KEY, 'u1');
   await store.setSecret('intervals', { athlete_id: 'i1', api_key: ICU_KEY });
   const uploads = [json(503, {}), json(503, {}), json(201, { id: 'i5', activities: [{ id: 'i5' }] })];
-  const f = fakeFetch([['POST', '/activities', uploads]]);
+  const f = fakeFetch([['GET', '/activities?', json(200, [])], ['POST', '/activities', uploads]]);  // nothing there yet: upload
   const h = hub({ fetch: f, store, now: c.now, sleep: async () => {} });
   eq((await h.upload('r0', FIT, { name: 'R' })).targets.find(x => x.id === 'intervals').upload, null, 'manual by default: nothing goes out');
   await h.setAuto('intervals', true);
@@ -213,7 +215,7 @@ const us = () => userStore(memoryStore(), KEY, 'u1');
   eq(row.upload.fallback.fit_url, '/api/integrations?op=fit&ride=r1', 'fallback link');
   eq((await h.fit('r1')).equals(FIT), true, 'fit kept for the fallback');
   t = await h.retry(null, null);  // not due yet
-  eq(f.calls.length, 1, 'not due: no call');
+  eq(f.calls.filter(x => x.method !== 'GET').length, 1, 'not due: no call');
   c.t += DELAYS[0];
   t = await h.retry('r1', null);
   row = t.targets.find(x => x.id === 'intervals');
@@ -342,6 +344,51 @@ async function call(handler, method, url, { body, headers = {} } = {}) {
   eq(Object.values(after).filter(j => j.state === 'pending').length, 5, 'cron: the rest wait for the next run');
   ok(await u2.state('retry'), 'cron: still flagged');
   ok(!JSON.stringify(r.body).includes(ICU_KEY) && !logs.join('').includes(ICU_KEY), 'cron: no secrets out');
+}
+
+// ---------- publishing: find the activity first and update it; never a blind duplicate ----------
+{
+  const T0 = Date.parse('2026-12-17T07:00:00Z'), meta = { ride_id: 'r1', name: 'Sweet Spot 3x8', description: 'Recorded with Just Watts · https://justwatts.com',
+    start_ms: T0, duration_s: 3600, kind: 'indoor', forwarded: ['strava', 'intervals'] };
+  eq(PUB.parseTimeMs('2026-12-17 07:00:00'), T0, 'garmin GMT time');
+  eq(PUB.bestMatch(T0, 3600, [['far', T0 + 110e3, 3600], ['near', T0 + 5e3, 3600], ['short', T0, 300]]), 'near', 'closest match');
+  ok(PUB.ours('NP 200 W\nRecorded with Just Watts') && !PUB.ours('my words'), 'our descriptions');
+  // intervals.icu: Garmin's copy is there -> renamed and retyped, no upload
+  const store = us();
+  await store.setSecret('intervals', { athlete_id: 'i1', api_key: ICU_KEY });
+  const fi = fakeFetch([['GET', '/activities?', json(200, [{ id: 'i77', start_date: '2026-12-17T07:00:20Z', elapsed_time: 3590 }])], ['PUT', '/activity/i77', json(200, {})]]);
+  const up = await intervals({ fetch: fi }).upload(store, FIT, meta);
+  eq([up.activity_id, up.adopted], ['i77', true], 'icu: updates the forwarded copy');
+  eq(JSON.parse(fi.calls.find(x => x.method === 'PUT').body), { name: 'Sweet Spot 3x8', type: 'Ride', trainer: true }, 'icu: name and type');
+  ok(!fi.calls.some(x => x.method === 'POST'), 'icu: no upload');
+  // ... and not there yet: wait (temporary) instead of uploading
+  await rejects(intervals({ fetch: fakeFetch([['GET', '/activities?', json(200, [])]]) }).upload(store, FIT, meta), 'temporary', 'icu: waits for Garmin');
+  // Strava: same, with the description only replacing one Just Watts wrote
+  const env = { STRAVA_CLIENT_ID: '1', STRAVA_CLIENT_SECRET: 's', PUBLIC_ORIGIN: 'https://x.example' };
+  await store.setSecret('strava', { access_token: 'AT', refresh_token: 'RT', expires_at: Date.now() / 1000 + 9999 });
+  const fs = fakeFetch([['GET', '/athlete/activities', json(200, [{ id: 21, start_date: '2026-12-17T07:00:05Z', elapsed_time: 3600 }])],
+    ['GET', '/activities/21', json(200, { description: '' })], ['PUT', '/activities/21', json(200, {})]]);
+  const sv = await strava({ fetch: fs, env, key: Buffer.alloc(32), sleep: async () => {} }).upload(store, FIT, meta);
+  eq([sv.activity_id, sv.adopted], ['21', true], 'strava: updates the forwarded copy');
+  eq(JSON.parse(fs.calls.find(x => x.method === 'PUT').body), { sport_type: 'Ride', trainer: true, name: 'Sweet Spot 3x8', description: meta.description }, 'strava: name, type, description');
+  const fs2 = fakeFetch([['GET', '/athlete/activities', json(200, [{ id: 21, start_date: '2026-12-17T07:00:05Z', elapsed_time: 3600 }])],
+    ['GET', '/activities/21', json(200, { description: 'Legs felt great' })], ['PUT', '/activities/21', json(200, {})]]);
+  await strava({ fetch: fs2, env, key: Buffer.alloc(32), sleep: async () => {} }).upload(store, FIT, meta);
+  ok(!('description' in JSON.parse(fs2.calls.find(x => x.method === 'PUT').body)), "strava: the rider's own description stays");
+  // nothing there and Garmin does not forward: upload, as a trainer ride
+  const fs3 = fakeFetch([['GET', '/athlete/activities', json(200, [])], ['POST', '/uploads', json(201, { id: 5, activity_id: 9 })]]);
+  await strava({ fetch: fs3, env, key: Buffer.alloc(32), sleep: async () => {} }).upload(store, FIT, { ...meta, forwarded: [], kind: 'virtual' });
+  const body = Buffer.from(fs3.calls.find(x => x.method === 'POST').body).toString('latin1');
+  ok(body.includes('name="sport_type"\r\n\r\nVirtualRide') && body.includes('name="trainer"\r\n\r\n1'), 'strava: virtual ride upload');
+  // Garmin: an activity already there is updated (name, type) and nothing is uploaded
+  await store.setSecret('garmin', { di_token: jwt(Date.now() / 1000 + 9999), di_refresh_token: 'r', di_client_id: 'x', expires_at: Date.now() / 1000 + 9999 });
+  const fg = fakeFetch([['GET', '/activitylist-service/', json(200, [{ activityId: 9001, startTimeGMT: '2026-12-17 07:00:10', elapsedDuration: 3600 }])],
+    ['GET', '/activity-service/activity/9001', json(200, { description: null })], ['PUT', '/activity-service/activity/9001', json(200, {})]]);
+  const gv = await garmin({ fetch: fg, sleep: async () => {} }).upload(store, FIT, meta);
+  eq([gv.activity_id, gv.adopted], [9001, true], 'garmin: updates the activity already there');
+  const put = JSON.parse(fg.calls.find(x => x.method === 'PUT').body);
+  eq([put.activityName, put.activityTypeDTO.typeKey, put.description], ['Sweet Spot 3x8', 'indoor_cycling', meta.description], 'garmin: name, type, description');
+  ok(!fg.calls.some(x => x.url.includes('upload-service')), 'garmin: no upload');
 }
 
 // ---------- planned: same fixtures as Python, and core.js must read the result ----------

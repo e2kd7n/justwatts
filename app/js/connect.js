@@ -82,7 +82,8 @@ export function createConnect({ $, F, WEB, toast, fitOf, downloadFit, onPlanned 
   // web: the FIT goes up once per ride (the server keeps it for retries); services = a manual Upload press
   async function postFit(rid, services) {
     const f = await fitOf(rid); if (!f) return { ok: false, body: { error: 'no ride' } };
-    const q = { ride: rid, name: f.name || 'Just Watts ride', start: String(f.start || ''), duration: String(f.duration || ''), local: f.local || '' };
+    const q = { ride: rid, name: f.name || 'Just Watts ride', start: String(f.start || ''), duration: String(f.duration || ''), local: f.local || '',
+      kind: f.kind || 'indoor', description: f.description || '' };
     if (services) q.services = services.join(',');
     return call('POST', null, 'upload', q, f.bytes);
   }

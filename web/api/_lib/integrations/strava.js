@@ -19,6 +19,7 @@
 const { AUTH, BLOCKED, TEMPORARY, IntegrationError, kindForStatus, retryAfter, call, multipart, realSleep } = require('./base');
 const { seal, open } = require('./crypto');
 const I = require('./importing');
+const PUB = require('./publish');
 
 const WWW = 'https://www.strava.com', API = `${WWW}/api/v3`;
 const SCOPE = 'read,activity:write,activity:read_all,profile:read_all';
@@ -109,8 +110,33 @@ function strava({ fetch, now = () => Date.now() / 1000, sleep = realSleep, env =
       await us.setSecret('strava', t);
       return { connected: true, upload: granted.includes('activity:write'), read_all: granted.includes('activity:read_all') };
     },
-    async upload(us, fit, meta) {
-      const mp = multipart({ data_type: 'fit', name: meta.name || 'Just Watts ride', description: meta.description || '', external_id: `${meta.ride_id}.fit` }, 'file', meta.filename || 'ride.fit', fit);
+    // the athlete's activity that matches the ride (start within 2 min, similar duration), else null
+    async findActivity(us, startMs, durS) {
+      if (!startMs) return null;
+      const s = Math.floor(startMs / 1000), q = new URLSearchParams({ after: String(s - PUB.MATCH_S - 1), before: String(s + PUB.MATCH_S + 1), per_page: '10' });
+      const raw = (await api(us, 'GET', `/athlete/activities?${q}`)).json;
+      return PUB.bestMatch(startMs, durS, (Array.isArray(raw) ? raw : []).filter(a => a && a.id != null).map(a => [String(a.id), PUB.parseTimeMs(a.start_date), a.elapsed_time]));
+    },
+    // name, sport type, trainer flag; the description only where it is empty or Just Watts wrote it
+    async updateActivity(us, id, meta) {
+      const fields = { ...PUB.STRAVA_TYPE[PUB.kindOf(meta)] };
+      if (meta.name) fields.name = meta.name;
+      if (meta.description) {
+        const cur = (await api(us, 'GET', `/activities/${encodeURIComponent(id)}`)).json || {};
+        if (!String(cur.description || '').trim() || PUB.ours(cur.description)) fields.description = meta.description;
+      }
+      await api(us, 'PUT', `/activities/${encodeURIComponent(id)}`, { body: JSON.stringify(fields), headers: { 'Content-Type': 'application/json' } });
+    },
+    async upload(us, fit, meta = {}) {
+      const found = await this.findActivity(us, meta.start_ms, meta.duration_s);
+      if (found) {
+        await this.updateActivity(us, found, meta);
+        return { activity_id: found, url: `${WWW}/activities/${found}`, duplicate: true, adopted: true };
+      }
+      if ((meta.forwarded || []).includes('strava')) throw new IntegrationError(TEMPORARY, "waiting for Garmin's copy to reach Strava");
+      const typ = PUB.STRAVA_TYPE[PUB.kindOf(meta)];
+      const mp = multipart({ data_type: 'fit', name: meta.name || 'Just Watts ride', description: meta.description || '', external_id: `${meta.ride_id}.fit`,
+        sport_type: typ.sport_type, trainer: '1' }, 'file', meta.filename || 'ride.fit', fit);
       let r;
       try { r = await api(us, 'POST', '/uploads', { body: mp.body, headers: { 'Content-Type': mp.type } }); }
       catch (e) { if (e.kind === BLOCKED && /40[03]/.test(e.message)) throw new IntegrationError(AUTH, 'Strava needs upload permission; connect Strava again'); throw e; }
