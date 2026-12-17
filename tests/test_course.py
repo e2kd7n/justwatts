@@ -323,6 +323,7 @@ def test_fit_and_tcx_carry_course_distance_and_altitude(js, tmp_path):
     assert recs[-1].get_value("altitude") == pytest.approx(last[7], abs=0.2)
     assert recs[0].get_value("altitude") == pytest.approx(50, abs=0.2)
     assert ses.get_value("total_distance") == pytest.approx(last[8], abs=0.01)
+    assert ses.get_value("sub_sport", raw_value=True) == 58  # a course is a virtual ride, map line or not
     out = js([{"op": "export", "ride": p}])[0]
     assert base64.b64decode(out["fit"]) == data  # JS and Python encoders write the same bytes
     assert out["tcx"] == H.tcx(p) and out["dist"] == last[8]

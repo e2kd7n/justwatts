@@ -245,9 +245,9 @@ export function fitEncode(r) {
   msg(1, [tEnd, 0, 4]);                                                      // timer stop_all
   const kcal = m.kJ * 1.0;  // ~1 kcal per kJ of mechanical work
   def(3, 19, [[253, U32], [2, U32], [7, U32], [8, U32], [9, U32], [11, U16], [15, U8], [16, U8], [17, U8], [19, U16], [20, U16], [0, ENUM], [1, ENUM], [25, ENUM], [39, ENUM]]);
-  msg(3, [tEnd, t0, m.elapsed * 1000, m.dur * 1000, dist * 100, kcal, m.avgHR || null, m.maxHR || null, m.avgC, m.avgP, m.maxP, 9, 1, 2, pos ? 58 : 6]);
+  msg(3, [tEnd, t0, m.elapsed * 1000, m.dur * 1000, dist * 100, kcal, m.avgHR || null, m.maxHR || null, m.avgC, m.avgP, m.maxP, 9, 1, 2, crs ? 58 : 6]);
   def(4, 18, [[253, U32], [2, U32], [7, U32], [8, U32], [9, U32], [5, ENUM], [6, ENUM], [11, U16], [16, U8], [17, U8], [18, U8], [20, U16], [21, U16], [34, U16], [35, U16], [36, U16], [45, U16], [25, U16], [26, U16], [0, ENUM], [1, ENUM], [28, ENUM]]);
-  msg(4, [tEnd, t0, m.elapsed * 1000, m.dur * 1000, dist * 100, 2, pos ? 58 : 6, kcal, m.avgHR || null, m.maxHR || null, m.avgC, m.avgP, m.maxP, m.np, m.tss * 10, m.IF * 1000, r.ftp, 0, 1, 8, 1, 0]);
+  msg(4, [tEnd, t0, m.elapsed * 1000, m.dur * 1000, dist * 100, 2, crs ? 58 : 6, kcal, m.avgHR || null, m.maxHR || null, m.avgC, m.avgP, m.maxP, m.np, m.tss * 10, m.IF * 1000, r.ftp, 0, 1, 8, 1, 0]);
   def(5, 34, [[253, U32], [0, U32], [1, U16], [2, ENUM], [3, ENUM], [4, ENUM], [5, U32]]);  // activity
   msg(5, [tEnd, m.dur * 1000, 1, 0, 26, 1, tEnd - new Date().getTimezoneOffset() * 60]);
   const H = [14, 0x20, 2132 & 255, 2132 >> 8, b.length & 255, (b.length >> 8) & 255, (b.length >> 16) & 255, (b.length >>> 24) & 255, 0x2E, 0x46, 0x49, 0x54];

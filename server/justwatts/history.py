@@ -345,11 +345,11 @@ def fit_encode(r: dict, tz_offset_s: float | None = None) -> bytes:
     define(3, 19, [(253, U32), (2, U32), (7, U32), (8, U32), (9, U32), (11, U16), (15, U8), (16, U8), (17, U8),
                    (19, U16), (20, U16), (0, ENUM), (1, ENUM), (25, ENUM), (39, ENUM)])
     msg(3, [t_end, t0, m["elapsed"] * 1000, m["dur"] * 1000, dist * 100, kcal, m["avgHR"] or None, m["maxHR"] or None,
-            m["avgC"], m["avgP"], m["maxP"], 9, 1, 2, 58 if pos else 6])
+            m["avgC"], m["avgP"], m["maxP"], 9, 1, 2, 58 if crs else 6])
     define(4, 18, [(253, U32), (2, U32), (7, U32), (8, U32), (9, U32), (5, ENUM), (6, ENUM), (11, U16), (16, U8),
                    (17, U8), (18, U8), (20, U16), (21, U16), (34, U16), (35, U16), (36, U16), (45, U16), (25, U16),
                    (26, U16), (0, ENUM), (1, ENUM), (28, ENUM)])
-    msg(4, [t_end, t0, m["elapsed"] * 1000, m["dur"] * 1000, dist * 100, 2, 58 if pos else 6, kcal, m["avgHR"] or None,
+    msg(4, [t_end, t0, m["elapsed"] * 1000, m["dur"] * 1000, dist * 100, 2, 58 if crs else 6, kcal, m["avgHR"] or None,
             m["maxHR"] or None, m["avgC"], m["avgP"], m["maxP"], m["np"], m["tss"] * 10, m["IF"] * 1000, r["ftp"],
             0, 1, 8, 1, 0])
     if tz_offset_s is None:
