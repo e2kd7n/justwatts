@@ -159,3 +159,32 @@ def test_publishing_settings_are_validated(srv):
     s = srv.server.update_settings({"publishName": "x" * 200, "creditLine": "yes", "publishStats": False})["settings"]
     assert s["publishName"] == "{workout}" and s["creditLine"] is True and s["publishStats"] is False
     assert srv.server.update_settings({"publishName": "{category} {duration}"})["settings"]["publishName"] == "{category} {duration}"
+
+
+def test_logs_never_leave_with_a_publish(tmp_path):
+    """Uploads carry the FIT, the name, the description and the chart; never the ride's events or any log."""
+    from justwatts.config import Config
+    from justwatts import ridechart
+    secret = "LOG-MARKER-1234"
+    cfg = Config()
+    cfg.data = tmp_path
+    cfg.rides.mkdir(parents=True)
+    r = ride()
+    r["events"] = [{"t": 1, "line": secret}]
+    (cfg.rides / "r1.json").write_text(json.dumps(r))
+    (tmp_path / "live").mkdir()
+    (tmp_path / "live" / "events.log").write_text(secret)
+    (tmp_path / "debug").mkdir()
+    (tmp_path / "debug" / "devices.log").write_text(secret)
+    sent = []
+
+    class Spy(FakeConn):
+        def upload(self, fit, meta):
+            sent.append(fit)
+            sent.append(json.dumps([meta.name, meta.description, meta.filename, meta.extra]).encode())
+            return {"activity_id": 1}
+
+    P.run(cfg, "r1", ["garmin", "strava", "intervals"], out=lambda *_: None,
+          conns={s: Spy(s, [{}]) for s in ("garmin", "strava", "intervals")})
+    sent.append(ridechart.render(r) or b"")
+    assert len(sent) == 7 and not any(secret.encode() in b for b in sent)
