@@ -278,6 +278,7 @@
     <button data-set="set-hr">Heart rate</button>
     <button data-set="set-ride">Ride</button>
     <button data-set="set-uploads">Integrations</button>
+    <button data-set="set-publish">Publishing</button>
     <button data-set="set-data" class="webonly">Your data</button>
     <button data-set="set-account" class="webonly" style="display:none">Account</button>
     <button data-set="set-admin" class="webonly" style="display:none">Moderation</button>
@@ -328,6 +329,13 @@
         </div>
         <label class="srow"><span class="sl">Share card base URL<small>Without it, Strava gets a text summary (NP, IF, TSS, intervals).</small></span><span class="sc"><input id="shareBase" placeholder="https://example.com/justwatts" style="width:280px"></span></label>
       </details>
+    </section>
+    <section class="sset" id="set-publish">
+      <h2>Publishing</h2>
+      <div class="hint">Before any upload Just Watts looks for the same ride on that service (Garmin passes rides on within seconds) and updates it instead of making a duplicate.</div>
+      <label class="srow"><span class="sl">Activity name<small>{workout}, {category}, {duration}, {kind}. A ride with no workout gets its category and length, like "Endurance 1h05".</small></span><span class="sc"><input id="pubName" maxlength="120" placeholder="{workout}" style="width:220px"></span></label>
+      <label class="srow"><span class="sl">Ride numbers in the description<small>NP, IF, TSS and the intervals</small></span><span class="sc"><select id="pubStats"><option value="1">On</option><option value="0">Off</option></select></span></label>
+      <label class="srow"><span class="sl">"Recorded with Just Watts" line<small>Ends the description, with the justwatts.com address</small></span><span class="sc"><select id="pubCredit"><option value="1">On</option><option value="0">Off</option></select></span></label>
     </section>
     <section class="sset webonly" id="set-data">
       <h2>Your data</h2>

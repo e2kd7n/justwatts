@@ -153,3 +153,9 @@ def test_only_descriptions_we_wrote_are_replaced():
     from justwatts.strava import CREDIT, ours
     assert ours("NP 200 W | ...\nRecorded with Just Watts") and ours(f"NP 1\n{CREDIT}\n")
     assert not ours("Legs felt great") and not ours("")
+
+
+def test_publishing_settings_are_validated(srv):
+    s = srv.server.update_settings({"publishName": "x" * 200, "creditLine": "yes", "publishStats": False})["settings"]
+    assert s["publishName"] == "{workout}" and s["creditLine"] is True and s["publishStats"] is False
+    assert srv.server.update_settings({"publishName": "{category} {duration}"})["settings"]["publishName"] == "{category} {duration}"

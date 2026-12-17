@@ -1002,6 +1002,9 @@ async function renderSettings() {
   renderHrZones();
   $('#virtDist').value = settings.hideVirtualDistance ? '1' : '0';
   $('#afterWk').value = settings.afterWorkout || 'grade0';
+  $('#pubName').value = settings.publishName || '{workout}';
+  $('#pubStats').value = settings.publishStats === false ? '0' : '1';
+  $('#pubCredit').value = settings.creditLine === false ? '0' : '1';
   $('#gImport').style.display = garminOn ? '' : 'none';
   conn.renderSettings();
   if (WEB) return;
@@ -1045,6 +1048,10 @@ $$('[data-hz]').forEach(x => x.onchange = () => {
 });
 $('#virtDist').onchange = e => { settings.hideVirtualDistance = e.target.value === '1'; saveSettings(['hideVirtualDistance']); };
 $('#afterWk').onchange = e => { settings.afterWorkout = e.target.value; saveSettings(['afterWorkout']); };
+// Publishing: the name pattern and what the activity description holds (server and web uploads read these)
+$('#pubName').onchange = e => { settings.publishName = e.target.value.trim().slice(0, 120) || '{workout}'; saveSettings(['publishName']); renderSettings(); };
+$('#pubStats').onchange = e => { settings.publishStats = e.target.value === '1'; saveSettings(['publishStats']); };
+$('#pubCredit').onchange = e => { settings.creditLine = e.target.value === '1'; saveSettings(['creditLine']); };
 const cadSave = () => { const lo = +$('#cadLo').value, hi = +$('#cadHi').value; if (lo >= 40 && hi > lo && hi <= 130) { settings.cadRange = [lo, hi]; saveSettings(['cadRange']); } else toast('Cadence range: low < high'); };
 $('#cadLo').onchange = cadSave; $('#cadHi').onchange = cadSave;
 $('#cadOn').onchange = e => { settings.cadOn = e.target.value === '1'; saveSettings(['cadOn']); renderSettings(); renderLive(); };
@@ -1130,7 +1137,8 @@ if (WEB) {
 
 /* ---------- web build only: optional account (sync) and the community library ---------- */
 if (WEB) {
-  const SYNC_SETTINGS = ['ftp', 'ftpSrc', 'weight', 'units', 'beeps', 'cadRange', 'cadOn', 'afterWorkout', 'hideVirtualDistance', 'hrZones', 'hrMax', 'hrZonesSrc'];
+  const SYNC_SETTINGS = ['ftp', 'ftpSrc', 'weight', 'units', 'beeps', 'cadRange', 'cadOn', 'afterWorkout', 'hideVirtualDistance', 'hrZones', 'hrMax', 'hrZonesSrc',
+    'publishName', 'publishStats', 'creditLine'];
   const idTime = id => Math.max(1, parseInt(String(id).slice(2), 36) || 1);   // c-/k- ids carry their creation time
   let applying = false;  // sync writing local data: not a local change to push back
   const quiet = f => { applying = true; try { return f(); } finally { applying = false; } };

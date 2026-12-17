@@ -8,7 +8,8 @@ import { detail, metaRow, trends } from './history.js';
 import { parseLine } from './lines.js';
 
 const SETTINGS_DEFAULTS = { ftp: 200, weight: 0, beeps: true, autoGarmin: false, hrZones: null, hrMax: null, hrZonesSrc: null, cadRange: [85, 95],
-  afterWorkout: 'grade0', ftpSrc: null, hideVirtualDistance: false, units: 'imperial', cadOn: true };
+  afterWorkout: 'grade0', ftpSrc: null, hideVirtualDistance: false, units: 'imperial', cadOn: true,
+  publishName: '{workout}', publishStats: true, creditLine: true };
 const NOT_WEB = 'not available in the web version; use the local app';
 const pad = n => String(n).padStart(2, '0'), hms = d => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 const resp = (status, obj, type = 'application/json') => new Response(type === 'application/json' ? JSON.stringify(obj) : obj, { status, headers: { 'Content-Type': type } });
@@ -64,7 +65,8 @@ export class WebBackend {
       if (!(k in SETTINGS_DEFAULTS) || k === 'autoGarmin') continue;
       if (k === 'ftp' && !(+v >= 50 && +v <= 600)) continue;
       if (k === 'units' && v !== 'imperial' && v !== 'metric') continue;
-      if (k === 'cadOn' && typeof v !== 'boolean') continue;
+      if ((k === 'cadOn' || k === 'publishStats' || k === 'creditLine') && typeof v !== 'boolean') continue;
+      if (k === 'publishName' && !(typeof v === 'string' && v.length <= 120)) continue;
       if (k === 'hrZonesSrc' && ![null, 'default', 'manual', 'garmin'].includes(v)) continue;
       this.settings[k] = v;
     }
