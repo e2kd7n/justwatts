@@ -244,8 +244,12 @@ class StravaLink:
         return {"ok": False, "upload_id": body["id"], "error": "Strava is still processing; check later"}
 
 
-def summary_text(detail: dict, link: str | None = None, note: str | None = None) -> str:
-    """Strava description: the rider's optional note, numbers, the intervals, the card link, the app line."""
+CREDIT = "Recorded with Just Watts · https://justwatts.com"
+
+
+def summary_text(detail: dict, link: str | None = None, note: str | None = None, credit: bool = True) -> str:
+    """Activity description: the rider's optional note, numbers, the intervals, the card link, and (unless the
+    rider turned it off, setting creditLine) the app line with its address."""
     s = detail["summary"]
     lines = []
     if note:
@@ -259,5 +263,6 @@ def summary_text(detail: dict, link: str | None = None, note: str | None = None)
         lines.append(f"Intervals ({len(work)}): {reps} W")
     if link:
         lines.append(link)
-    lines.append("Recorded with Just Watts")
+    if credit:
+        lines.append(CREDIT)
     return "\n".join(lines)

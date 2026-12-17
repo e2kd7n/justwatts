@@ -129,8 +129,10 @@ tokens for access tokens. Uploads go straight from your computer to Strava; toke
 folder. To skip the token service, open **Use your own Strava API app** in Settings and enter your own
 Client ID and secret (strava.com/settings/api, callback domain `localhost`), or host the function
 yourself and set `JUSTWATTS_STRAVA_RELAY` and `JUSTWATTS_STRAVA_CLIENT_ID`. Uploads go through the official API with the FIT file,
-the ride name and a text summary (NP, IF, TSS, intervals, "Recorded with Just Watts"). If Garmin
-Connect already syncs to Strava for you, uploading to both makes duplicates: pick one.
+the ride name and a text summary (NP, IF, TSS, intervals, and a "Recorded with Just Watts · https://justwatts.com" line, which Settings can turn off). Before any
+upload Just Watts looks for a matching activity (start within 2 minutes, similar length) and updates its name and
+type instead, so when Garmin Connect already syncs to Strava you get Garmin's copy, renamed, not a duplicate.
+`justwatts publish [ride] [--to garmin,strava,intervals] [--dry-run]` does the same for one ride from the terminal.
 
 **Share card**: the ride summary renders a PNG card to download or share. Strava's API cannot attach
 photos, so add it by hand. If you set a public base URL in Settings (your own proxy or host), the

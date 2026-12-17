@@ -83,13 +83,14 @@ export function trends(rows, weeks = 12, today = new Date()) {
   }
   return { weeks: buckets, ftp_history: ftpHist, best };
 }
-export function summaryText(d, link, note) {
+export const CREDIT = 'Recorded with Just Watts · https://justwatts.com';
+export function summaryText(d, link, note, credit = true) {
   const s = d.summary, lines = [];
   if (note) lines.push(note.trim(), '');
   lines.push(`NP ${s.np} W | avg ${s.avg_w} W | IF ${s.if.toFixed(2)} | TSS ${s.tss} | ${s.kJ} kJ` + (s.avg_hr ? ` | HR ${s.avg_hr} avg, ${s.max_hr} max` : ''));
   const work = (d.laps || []).filter(l => l.target_w && !l.free && d.ftp && l.target_w >= 0.88 * d.ftp);
   if (work.length) lines.push(`Intervals (${work.length}): ${work.slice(0, 12).map(l => l.avg_w).join(', ')} W`);
   if (link) lines.push(link);
-  lines.push('Recorded with Just Watts');
+  if (credit) lines.push(CREDIT);
   return lines.join('\n');
 }

@@ -253,8 +253,10 @@ def test_strava_token_refresh_and_description(ssrv):
                   {"target_w": 250, "avg_w": 251, "free": False}]}
     text = summary_text(d, "https://x.example/share/r-1.png", "Strong finish.")
     assert text.splitlines() == ["Strong finish.", "", "NP 230 W | avg 210 W | IF 1.15 | TSS 80 | 600 kJ | HR 150 avg, 175 max",
-                                 "Intervals (2): 248, 251 W", "https://x.example/share/r-1.png", "Recorded with Just Watts"]
-    assert summary_text(d).endswith("Recorded with Just Watts") and "http" not in summary_text(d)
+                                 "Intervals (2): 248, 251 W", "https://x.example/share/r-1.png",
+                                 "Recorded with Just Watts · https://justwatts.com"]
+    assert summary_text(d).endswith("Recorded with Just Watts · https://justwatts.com")
+    assert "Just Watts" not in summary_text(d, credit=False) and "http" not in summary_text(d, credit=False)
 
 
 def test_strava_upload_refused_without_connection(ssrv):
