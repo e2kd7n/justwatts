@@ -192,15 +192,16 @@ class StravaLink:
 
     def update_activity(self, activity_id: int, name: str | None, sport_type: str | None, trainer: bool | None,
                         description: str | None = None) -> dict[str, Any]:
-        """PUT /activities/{id}: name, sport type, trainer flag; the description only where it is empty, so a
-        rider's own words are never replaced."""
+        """PUT /activities/{id}: name, sport type, trainer flag; the description only where it is empty or one Just
+        Watts wrote, so a rider's own words are never replaced."""
         tok = self.access_token()
         auth = {"Authorization": f"Bearer {tok}"}
         fields: dict[str, Any] = {k: v for k, v in (("name", name), ("sport_type", sport_type), ("trainer", trainer))
                                   if v is not None and v != ""}
         if description:
             code, cur = self.http("GET", f"{API}/activities/{int(activity_id)}", None, auth)
-            if code == 200 and isinstance(cur, dict) and not str(cur.get("description") or "").strip():
+            if code == 200 and isinstance(cur, dict) and (not str(cur.get("description") or "").strip()
+                                                          or ours(cur.get("description"))):
                 fields["description"] = description
         if not fields:
             return {"ok": True, "activity_id": activity_id}
@@ -247,13 +248,23 @@ class StravaLink:
 CREDIT = "Recorded with Just Watts · https://justwatts.com"
 
 
-def summary_text(detail: dict, link: str | None = None, note: str | None = None, credit: bool = True) -> str:
-    """Activity description: the rider's optional note, numbers, the intervals, the card link, and (unless the
-    rider turned it off, setting creditLine) the app line with its address."""
+def ours(description: str | None) -> bool:
+    """A description Just Watts wrote (it ends with the app line), so a later publish may replace it."""
+    return str(description or "").rstrip().endswith(("Recorded with Just Watts", CREDIT))
+
+
+def summary_text(detail: dict, link: str | None = None, note: str | None = None, credit: bool = True,
+                 stats: bool = True) -> str:
+    """Activity description: the rider's optional note, the numbers and intervals (setting publishStats), the card
+    link, and the app line with its address (setting creditLine)."""
     s = detail["summary"]
     lines = []
     if note:
         lines += [note.strip(), ""]
+    if not stats:
+        lines += [link] if link else []
+        lines += [CREDIT] if credit else []
+        return "\n".join(lines).strip()
     hr = f" | HR {s['avg_hr']} avg, {s['max_hr']} max" if s.get("avg_hr") else ""
     lines.append(f"NP {s['np']} W | avg {s['avg_w']} W | IF {s['if']:.2f} | TSS {s['tss']} | {s['kJ']} kJ{hr}")
     work = [lp for lp in detail.get("laps", []) if lp.get("target_w") and not lp.get("free")

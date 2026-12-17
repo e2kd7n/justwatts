@@ -147,3 +147,9 @@ def test_publish_command_garmin_first_then_updates_forwarded_copy(tmp_path):
     assert lines[0].startswith('r1: "Sweet Spot 3x8" (indoor') and "strava: updated 7" in lines[-1]
     meta = json.loads((cfg.rides / "meta" / "r1.json").read_text())
     assert meta["garmin"] == 42 and meta["strava"] == 7
+
+
+def test_only_descriptions_we_wrote_are_replaced():
+    from justwatts.strava import CREDIT, ours
+    assert ours("NP 200 W | ...\nRecorded with Just Watts") and ours(f"NP 1\n{CREDIT}\n")
+    assert not ours("Legs felt great") and not ours("")

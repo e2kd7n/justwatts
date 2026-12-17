@@ -256,6 +256,7 @@ def test_strava_token_refresh_and_description(ssrv):
                                  "Intervals (2): 248, 251 W", "https://x.example/share/r-1.png",
                                  "Recorded with Just Watts · https://justwatts.com"]
     assert summary_text(d).endswith("Recorded with Just Watts · https://justwatts.com")
+    assert summary_text(d, stats=False) == "Recorded with Just Watts · https://justwatts.com"
     assert "Just Watts" not in summary_text(d, credit=False) and "http" not in summary_text(d, credit=False)
 
 

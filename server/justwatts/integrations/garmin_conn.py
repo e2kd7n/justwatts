@@ -232,8 +232,8 @@ class GarminConnector(Connector):
 
     def _finish(self, aid, meta: RideMeta, fresh: bool) -> None:
         """Name the Garmin activity after the workout, set its type, attach the ride chart. Garmin ignores names
-        inside uploaded FIT files, so this is the only way the name arrives. The description is only written on
-        an activity this upload made (never over a rider's own). Never fails the upload."""
+        inside uploaded FIT files, so this is the only way the name arrives. On an activity that was already there
+        the description is only written where it is empty or Just Watts wrote it. Never fails the upload."""
         from ..publish import GARMIN_TYPE
         try:
             rid = re.sub(r"[^\w\-]+", "", str(meta.ride_id))
@@ -243,7 +243,7 @@ class GarminConnector(Connector):
             name = meta.name if meta.name and meta.name != "Just Watts ride" else None
             kind = (meta.extra or {}).get("kind")
             self.link.finish(aid, name, image, type_dto=GARMIN_TYPE.get(kind),
-                             description=meta.description if fresh else None)
+                             description=meta.description, replace_any=fresh)
         except Exception:  # noqa: BLE001 - the ride is uploaded; extras are best effort
             pass
 

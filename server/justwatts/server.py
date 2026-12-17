@@ -565,7 +565,8 @@ SETTINGS_DEFAULTS = {"ftp": 200, "weight": 0, "beeps": True, "autoGarmin": False
                      "hrZonesSrc": None, "cadRange": [85, 95], "afterWorkout": "grade0", "ftpSrc": None, "profileImported": False,
                      "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True,
                      "publishName": "{workout}",
-                     "creditLine": True}
+                     "creditLine": True,
+                     "publishStats": True}
 
 
 class AppServer(ThreadingHTTPServer):
@@ -696,7 +697,7 @@ class AppServer(ThreadingHTTPServer):
                     continue
                 if k == "hrZonesSrc" and v not in (None, "default", "manual", "garmin"):
                     continue
-                if k == "creditLine" and not isinstance(v, bool):
+                if k in ("creditLine", "publishStats") and not isinstance(v, bool):
                     continue
                 if k == "publishName" and not (isinstance(v, str) and len(v) <= 120):
                     continue
@@ -734,7 +735,8 @@ class AppServer(ThreadingHTTPServer):
             return None
         meta = self.ride_meta(rid)
         d = H.detail(ride, H.active_hr_zones(self.settings)["floors"], meta)
-        desc = summary_text(d, self.card_url(rid), meta.get("description"), self.settings.get("creditLine", True) is not False)
+        desc = summary_text(d, self.card_url(rid), meta.get("description"),
+                            self.settings.get("creditLine", True) is not False, self.settings.get("publishStats", True) is not False)
         return H.fit_encode(ride), publish_meta(ride, desc, self.settings.get("publishName") or "{workout}",
                                                 self.integrations.forwarded())
 

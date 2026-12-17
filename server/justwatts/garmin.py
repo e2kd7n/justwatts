@@ -139,9 +139,11 @@ class GarminLink:
         return None
 
     def finish(self, activity_id: int, name: str | None = None, image: Path | None = None,
-               type_dto: dict | None = None, description: str | None = None) -> dict[str, Any]:
+               type_dto: dict | None = None, description: str | None = None,
+               replace_any: bool = True) -> dict[str, Any]:
         """Name the activity, set its type and description, attach a picture (unless it already has one).
-        Each part is best effort; the ride is already on Garmin, so a failure is reported, never raised."""
+        The description replaces an existing one only with replace_any (an activity this upload made) or when it
+        is empty or Just Watts wrote it. Each part is best effort; a failure is reported, never raised."""
         out: dict[str, Any] = {}
         g = self.client()
         fields: dict[str, Any] = {}
@@ -150,7 +152,16 @@ class GarminLink:
         if type_dto:
             fields["activityTypeDTO"] = dict(type_dto)
         if description:
-            fields["description"] = description[:2000]
+            if replace_any:
+                fields["description"] = description[:2000]
+            else:
+                from .strava import ours
+                try:
+                    cur = (g.get_activity(str(activity_id)) or {}).get("description")
+                except Exception:  # noqa: BLE001
+                    cur = "unknown"  # can't tell: leave it
+                if not str(cur or "").strip() or ours(cur):
+                    fields["description"] = description[:2000]
         if fields:
             try:
                 if hasattr(g, "update_activity"):  # garminconnect >= 0.3: one PUT, as the web editor sends

@@ -31,9 +31,9 @@ class FinishLink:
     def find_activity(self, start_ms, duration_s=None, tries=6):
         return self.existing if tries == 1 else self.found
 
-    def finish(self, aid, name, image, type_dto=None, description=None):
+    def finish(self, aid, name, image, type_dto=None, description=None, replace_any=True):
         self.finished.append((aid, name, Path(image) if image else None))
-        self.extras = {"type": type_dto, "description": description}
+        self.extras = {"type": type_dto, "description": description if replace_any else None}
         return {"updated": True, "image": bool(image)}
 
 

@@ -211,7 +211,7 @@ def run(cfg, rid: str | None, to: list[str] | None = None, template: str | None 
     d = H.detail(ride, H.active_hr_zones(settings)["floors"], rmeta)
     base = (settings.get("shareBaseUrl") or "").rstrip("/")
     desc = summary_text(d, f"{base}/share/{ride['id']}.png" if base else None, rmeta.get("description"),
-                        settings.get("creditLine", True) is not False)
+                        settings.get("creditLine", True) is not False, settings.get("publishStats", True) is not False)
     m = ride_meta(ride, desc, template or settings.get("publishName") or "{workout}", forwarded)
     out(f"{ride['id']}: \"{m.name}\" ({m.extra['kind']}, {duration_text(m.extra['duration_s'] or 0)})")
     if forwarded:
