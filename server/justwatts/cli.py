@@ -1,4 +1,4 @@
-"""Command line: justwatts <serve|login-garmin|tail|status|simulate|token>."""
+"""Command line: justwatts <serve|login-garmin|tail|status|simulate|publish|token>."""
 from __future__ import annotations
 
 import argparse
@@ -82,6 +82,13 @@ def cmd_simulate(args) -> int:
     return 0
 
 
+def cmd_publish(args) -> int:
+    """Upload a saved ride with its name and type, or update the copy already there (no duplicates)."""
+    from .publish import run
+    to = [x.strip() for x in args.to.split(",") if x.strip()] if args.to else None
+    return run(_cfg(args), args.ride, to, args.name, args.dry_run)
+
+
 def cmd_token(args) -> int:
     cfg = _cfg(args)
     tok = cfg.ensure_token()
@@ -115,6 +122,14 @@ def build_parser() -> argparse.ArgumentParser:
     sm.add_argument("--workout", default="5m 50-70%, 3x(3m 110%, 2m 50%), 5m 50%")
     sm.add_argument("--name", default="Simulated workout")
     sm.set_defaults(fn=cmd_simulate)
+
+    pb = sub.add_parser("publish", parents=[common],
+                        help="send a ride to Garmin, Strava, intervals.icu: update the copy already there, else upload")
+    pb.add_argument("ride", nargs="?", default="last", help="ride id (default: the newest ride)")
+    pb.add_argument("--to", help="services, comma separated (default: every connected one): garmin,strava,intervals")
+    pb.add_argument("--name", help="name template: {workout} {category} {duration} {kind} (default: Settings)")
+    pb.add_argument("--dry-run", action="store_true", help="show what would be updated or uploaded, change nothing")
+    pb.set_defaults(fn=cmd_publish)
 
     tk = sub.add_parser("token", parents=[common], help="print the API token file path (--show for the value)")
     tk.add_argument("--show", action="store_true")

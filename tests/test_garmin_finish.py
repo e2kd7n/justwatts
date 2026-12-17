@@ -8,29 +8,33 @@ from justwatts.integrations.garmin_conn import GarminConnector
 
 
 class FinishLink:
-    def __init__(self, tokens, activity_id=42, found=None):
+    def __init__(self, tokens, activity_id=42, found=None, existing=None):
         self.tokens = Path(tokens)
         self.tokens.mkdir(parents=True, exist_ok=True)
         (self.tokens / "garmin_tokens.json").write_text("{}")
         self.result = {"ok": True, "activityId": activity_id}
-        self.found = found
+        self.found = found          # what the lookup after an upload finds
+        self.existing = existing    # what is already on Garmin before the upload
+        self.uploads = 0
         self.finished = []
 
     def linked(self):
         return True
 
     def upload(self, path):
+        self.uploads += 1
         return dict(self.result)
 
     def reset(self):
         pass
 
-    def find_activity(self, start_ms):
-        return self.found
+    def find_activity(self, start_ms, duration_s=None, tries=6):
+        return self.existing if tries == 1 else self.found
 
-    def finish(self, aid, name, image):
+    def finish(self, aid, name, image, type_dto=None, description=None):
         self.finished.append((aid, name, Path(image) if image else None))
-        return {"named": True, "image": bool(image)}
+        self.extras = {"type": type_dto, "description": description}
+        return {"updated": True, "image": bool(image)}
 
 
 def ride(rid="r1", name="Sweet Spot 3x8"):
@@ -88,3 +92,20 @@ def test_duplicate_upload_is_left_alone(tmp_path):
 def test_chart_needs_some_samples():
     assert ridechart.render({"samples": [[0, 0, 100, 90, 0]] * 3, "ftp": 250}) is None
     assert ridechart.render(ride()).startswith(b"\x89PNG")
+
+
+def test_existing_activity_is_updated_not_uploaded(tmp_path):
+    g, link, r = setup(tmp_path, existing=555)
+    out = g.upload(b"fit", RideMeta("r1", r["name"], "summary", r["start"], "r1.fit", {"kind": "indoor"}))
+    assert link.uploads == 0
+    assert out["activity_id"] == 555 and out["adopted"]
+    assert link.finished[0][:2] == (555, "Sweet Spot 3x8")
+    assert link.extras["type"]["typeKey"] == "indoor_cycling"
+    assert link.extras["description"] is None  # never over an activity this upload did not make
+
+
+def test_new_upload_gets_type_and_description(tmp_path):
+    g, link, r = setup(tmp_path)
+    g.upload(b"fit", RideMeta("r1", r["name"], "summary", r["start"], "r1.fit", {"kind": "virtual"}))
+    assert link.uploads == 1
+    assert link.extras == {"type": {"typeId": 152, "typeKey": "virtual_ride", "parentTypeId": 2}, "description": "summary"}

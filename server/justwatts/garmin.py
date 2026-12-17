@@ -114,49 +114,65 @@ class GarminLink:
             pass
         return info
 
-    def find_activity(self, start_ms: int | None, tries: int = 6, wait_s: float = 5.0) -> int | None:
-        """Garmin's upload answer often has no activity id (it processes the file afterwards), so look the
-        ride up among the newest activities by its start time. None if it doesn't show up in time."""
+    def find_activity(self, start_ms: int | None, duration_s: float | None = None, tries: int = 6,
+                      wait_s: float = 5.0, sleep=None) -> int | None:
+        """The Garmin activity that matches a ride (start within 2 min, similar duration), among the newest
+        20, or None. Used before an upload (is it already there?) and after one: Garmin's upload answer often
+        has no activity id because it processes the file afterwards. tries=1 asks once."""
         if not start_ms:
             return None
         import time
-        from datetime import datetime, timezone
 
+        from .publish import best_match, parse_time_ms
+        sleep = sleep or time.sleep
         for i in range(tries):
             try:
-                for a in self.client().get_activities(0, 10) or []:
-                    gmt = a.get("startTimeGMT")
-                    if not gmt:
-                        continue
-                    t = datetime.strptime(gmt, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
-                    if abs(t * 1000 - start_ms) <= 90_000:
-                        return a.get("activityId")
+                acts = self.client().get_activities(0, 20) or []
+                hit = best_match(start_ms, duration_s, ((a.get("activityId"), parse_time_ms(a.get("startTimeGMT")),
+                                                         a.get("elapsedDuration") or a.get("duration")) for a in acts))
+                if hit:
+                    return hit
             except Exception:  # noqa: BLE001 - try again below
                 self.reset()
             if i < tries - 1:
-                time.sleep(wait_s)
+                sleep(wait_s)
         return None
 
-    def finish(self, activity_id: int, name: str | None = None, image: Path | None = None) -> dict[str, Any]:
-        """After an upload: name the activity and attach a picture. Each part is best effort; the ride is
-        already on Garmin, so a failure here is reported, never raised."""
+    def finish(self, activity_id: int, name: str | None = None, image: Path | None = None,
+               type_dto: dict | None = None, description: str | None = None) -> dict[str, Any]:
+        """Name the activity, set its type and description, attach a picture (unless it already has one).
+        Each part is best effort; the ride is already on Garmin, so a failure is reported, never raised."""
         out: dict[str, Any] = {}
         g = self.client()
+        fields: dict[str, Any] = {}
         if name:
+            fields["activityName"] = name[:120]
+        if type_dto:
+            fields["activityTypeDTO"] = dict(type_dto)
+        if description:
+            fields["description"] = description[:2000]
+        if fields:
             try:
-                g.set_activity_name(str(activity_id), name[:120])
-                out["named"] = True
+                if hasattr(g, "update_activity"):  # garminconnect >= 0.3: one PUT, as the web editor sends
+                    g.update_activity(activity_id, fields)
+                else:
+                    g.set_activity_name(str(activity_id), fields.get("activityName") or "")
+                out["updated"] = sorted(fields)
             except Exception as e:  # noqa: BLE001
-                out["name_error"] = str(e)[:200]
+                out["update_error"] = str(e)[:200]
         if image is not None and Path(image).is_file():
             try:
-                if hasattr(g, "upload_activity_image"):  # garminconnect >= 0.3
+                has = g.get_activity_images(activity_id) if hasattr(g, "get_activity_images") else []
+                if has:
+                    out["image"] = "kept"  # already has a picture (ours from an earlier run, or the rider's)
+                elif hasattr(g, "upload_activity_image"):
                     g.upload_activity_image(activity_id, str(image))
+                    out["image"] = True
                 else:  # older garminconnect: the same call the Connect web app makes
                     url = f"/activity-service/activity/{activity_id}/image"
                     data = Path(image).read_bytes()
                     g.client.post("connectapi", url, files={"file": (Path(image).name, data, "image/png")}, api=True)
-                out["image"] = True
+                    out["image"] = True
             except Exception as e:  # noqa: BLE001
                 out["image_error"] = str(e)[:200]
         return out

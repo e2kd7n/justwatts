@@ -94,6 +94,13 @@ class Integrations:
         v = self._state().get("garmin", {}).get("syncs_to")
         return [x for x in v if x in SYNC_OPTIONS] if isinstance(v, list) else None
 
+    def forwarded(self) -> list[str]:
+        """Services that get this server's rides through Garmin Connect: Garmin is connected and uploads
+        automatically, and the rider said Garmin sends rides on to them. Those wait for Garmin's copy."""
+        if not (self.connected("garmin") and self.auto("garmin")):
+            return []
+        return [s for s in self.syncs_to() or [] if s in self.conns]
+
     def set_syncs_to(self, services) -> list[str]:
         if not isinstance(services, list):
             raise ValueError("syncs_to must be a list")

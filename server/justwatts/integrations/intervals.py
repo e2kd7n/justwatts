@@ -78,7 +78,41 @@ class IntervalsConnector(Connector):
     def disconnect(self) -> None:
         self.file.clear()
 
+    def find_activity(self, start_ms: int | None, duration_s: float | None = None) -> str | None:
+        """The activity that matches a ride (start within 2 min, similar duration), else None."""
+        import datetime as dt
+
+        from ..publish import MATCH_S, best_match, parse_time_ms
+        if not start_ms:
+            return None
+        aid, key = self._creds()
+        iso = lambda ms: dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")  # noqa: E731
+        # oldest/newest are local dates-times on intervals.icu; a day either side covers any time zone
+        q = urllib.parse.urlencode({"oldest": iso(start_ms - 86_400_000), "newest": iso(start_ms + 86_400_000)})
+        raw = self._call("GET", f"/athlete/{urllib.parse.quote(aid)}/activities?{q}", key).json()
+        acts = [a for a in (raw if isinstance(raw, list) else []) if isinstance(a, dict)]
+        return best_match(start_ms, duration_s, ((a.get("id"), parse_time_ms(a.get("start_date")), a.get("elapsed_time"))
+                                                 for a in acts))
+
+    def update_activity(self, activity_id: str, fields: dict) -> None:
+        import json
+        _, key = self._creds()
+        self._call("PUT", f"/activity/{urllib.parse.quote(str(activity_id))}", key, json.dumps(fields).encode(),
+                   {"Content-Type": "application/json"})
+
     def upload(self, fit: bytes, meta: RideMeta) -> dict:
+        """Find first, upload last (as Strava): a matching activity is renamed and retyped; when Garmin forwards
+        rides here and its copy has not arrived yet, wait (temporary, retried) instead of uploading a duplicate."""
+        from ..publish import INDOOR, INTERVALS_TYPE
+        extra = meta.extra or {}
+        typ = INTERVALS_TYPE[extra.get("kind") or INDOOR]
+        found = self.find_activity(meta.start_ms, extra.get("duration_s"))
+        if found:
+            self.update_activity(found, {"name": meta.name, **typ})
+            return {"activity_id": found, "url": f"https://intervals.icu/activities/{found}", "duplicate": True,
+                    "adopted": True}
+        if "intervals" in (extra.get("forwarded") or []):
+            raise IntegrationError(TEMPORARY, "waiting for Garmin's copy to reach intervals.icu")
         aid, key = self._creds()
         q = urllib.parse.urlencode({"name": meta.name, "description": meta.description, "external_id": meta.ride_id})
         data, ctype = multipart({}, "file", meta.filename or "ride.fit", fit)
@@ -87,6 +121,11 @@ class IntervalsConnector(Connector):
         acts = body.get("activities") if isinstance(body, dict) else body if isinstance(body, list) else None
         first = acts[0] if acts else (body if isinstance(body, dict) else {})
         act = (first or {}).get("id")
+        if act and r.status != 200:
+            try:
+                self.update_activity(act, typ)  # the FIT says cycling; set Ride/VirtualRide + trainer
+            except IntegrationError:
+                pass
         return {"activity_id": act, "url": f"https://intervals.icu/activities/{act}" if act else None,
                 "duplicate": r.status == 200}
 

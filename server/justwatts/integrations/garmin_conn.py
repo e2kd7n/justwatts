@@ -202,6 +202,12 @@ class GarminConnector(Connector):
         from ..server import atomic_write  # FIT always kept locally (as before)
         path = self.rides / meta.filename
         atomic_write(path, fit)
+        dur = (meta.extra or {}).get("duration_s")
+        found = self._find(meta, dur, tries=1)  # already on Garmin (an earlier run, a head unit): update it
+        if found:
+            self._finish(found, meta, fresh=False)
+            return {"activity_id": found, "duplicate": True, "adopted": True,
+                    "url": f"https://connect.garmin.com/modern/activity/{found}"}
         res = self.link.upload(path) or {}
         if res.get("disabled"):
             raise IntegrationError(BLOCKED, str(res.get("error") or DISABLED_MSG))
@@ -210,27 +216,36 @@ class GarminConnector(Connector):
             raise IntegrationError(classify(err), err)
         aid = res.get("activityId")
         if not res.get("duplicate") and hasattr(self.link, "finish"):
-            aid = self._finish(aid, meta) or aid
+            aid = aid or self._find(meta, dur, tries=6)
+            if aid:
+                self._finish(aid, meta, fresh=True)
         return {"activity_id": aid, "duplicate": bool(res.get("duplicate")),
                 "url": f"https://connect.garmin.com/modern/activity/{aid}" if aid else None}
 
-    def _finish(self, aid, meta: RideMeta):
-        """Name the new Garmin activity after the workout and attach the ride chart. Garmin ignores names
-        inside uploaded FIT files, so this is the only way the name arrives. Never fails the upload."""
+    def _find(self, meta: RideMeta, duration_s, tries: int):
+        if not hasattr(self.link, "find_activity"):
+            return None
         try:
-            if not aid and hasattr(self.link, "find_activity"):
-                aid = self.link.find_activity(meta.start_ms)
-            if not aid:
-                return None
+            return self.link.find_activity(meta.start_ms, duration_s, tries=tries)
+        except Exception:  # noqa: BLE001 - not finding it only means uploading (or not renaming)
+            return None
+
+    def _finish(self, aid, meta: RideMeta, fresh: bool) -> None:
+        """Name the Garmin activity after the workout, set its type, attach the ride chart. Garmin ignores names
+        inside uploaded FIT files, so this is the only way the name arrives. The description is only written on
+        an activity this upload made (never over a rider's own). Never fails the upload."""
+        from ..publish import GARMIN_TYPE
+        try:
             rid = re.sub(r"[^\w\-]+", "", str(meta.ride_id))
             image = self.rides / "cards" / f"{rid}.png"  # the page's share card, if one was made
             if not image.is_file():
                 image = self._chart(rid)
             name = meta.name if meta.name and meta.name != "Just Watts ride" else None
-            self.link.finish(aid, name, image)
-            return aid
+            kind = (meta.extra or {}).get("kind")
+            self.link.finish(aid, name, image, type_dto=GARMIN_TYPE.get(kind),
+                             description=meta.description if fresh else None)
         except Exception:  # noqa: BLE001 - the ride is uploaded; extras are best effort
-            return aid
+            pass
 
     def _chart(self, ride_id: str) -> Path | None:
         import json

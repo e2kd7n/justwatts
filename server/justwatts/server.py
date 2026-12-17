@@ -24,6 +24,7 @@ from .events import parse_line, tail_lines
 from .devices import DeviceHub
 from .engine import RideEngine
 from . import history as H
+from .publish import ride_meta as publish_meta
 from .strava import StravaError, StravaLink, summary_text
 from .garmin import DISABLED_MSG, GarminLink
 from .integrations import Integrations, IntegrationError, RideMeta
@@ -562,7 +563,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 SETTINGS_DEFAULTS = {"ftp": 200, "weight": 0, "beeps": True, "autoGarmin": False, "hrZones": None, "hrMax": None,
                      "hrZonesSrc": None, "cadRange": [85, 95], "afterWorkout": "grade0", "ftpSrc": None, "profileImported": False,
-                     "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True}
+                     "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True,
+                     "publishName": "{workout}"}
 
 
 class AppServer(ThreadingHTTPServer):
@@ -693,6 +695,8 @@ class AppServer(ThreadingHTTPServer):
                     continue
                 if k == "hrZonesSrc" and v not in (None, "default", "manual", "garmin"):
                     continue
+                if k == "publishName" and not (isinstance(v, str) and len(v) <= 120):
+                    continue
                 if k == "shareBaseUrl" and not (isinstance(v, str) and (v == "" or re.match(r"https?://", v))):
                     continue
                 new[k] = v
@@ -728,9 +732,8 @@ class AppServer(ThreadingHTTPServer):
         meta = self.ride_meta(rid)
         d = H.detail(ride, H.active_hr_zones(self.settings)["floors"], meta)
         desc = summary_text(d, self.card_url(rid), meta.get("description"))
-        return H.fit_encode(ride), RideMeta(rid, ride.get("name") or "Just Watts ride", desc, ride.get("start"),
-                                            f"{H.file_base(ride)}.fit",
-                                            {"duration_s": (ride["samples"][-1][0] - ride["samples"][0][0]) / 1000})
+        return H.fit_encode(ride), publish_meta(ride, desc, self.settings.get("publishName") or "{workout}",
+                                                self.integrations.forwarded())
 
     def _upload_done(self, svc: str, rid: str, job: dict) -> None:
         """History badges: ride meta <service> = activity id (True when unknown), <service>_at."""

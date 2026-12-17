@@ -231,7 +231,7 @@ def test_intervals_connect_upload_duplicate(tmp_path):
     assert auth == "Basic " + base64.b64encode(f"API_KEY:{SECRET_KEY}".encode()).decode()
     res = c.upload(FIT, RideMeta("r-1", "Sweet spot", "NP 200 W", filename="r.fit"))
     assert res == {"activity_id": "i9", "url": "https://intervals.icu/activities/i9", "duplicate": False}
-    m, url, data, hd = h.calls[-1]
+    m, url, data, hd = next(c for c in h.calls if c[0] == "POST")
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
     assert q["name"] == ["Sweet spot"] and q["external_id"] == ["r-1"] and b'name="file"; filename="r.fit"' in data and FIT in data
     assert c.upload(FIT, RideMeta("r-1"))["duplicate"] is True
