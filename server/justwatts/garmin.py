@@ -114,6 +114,53 @@ class GarminLink:
             pass
         return info
 
+    def find_activity(self, start_ms: int | None, tries: int = 6, wait_s: float = 5.0) -> int | None:
+        """Garmin's upload answer often has no activity id (it processes the file afterwards), so look the
+        ride up among the newest activities by its start time. None if it doesn't show up in time."""
+        if not start_ms:
+            return None
+        import time
+        from datetime import datetime, timezone
+
+        for i in range(tries):
+            try:
+                for a in self.client().get_activities(0, 10) or []:
+                    gmt = a.get("startTimeGMT")
+                    if not gmt:
+                        continue
+                    t = datetime.strptime(gmt, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+                    if abs(t * 1000 - start_ms) <= 90_000:
+                        return a.get("activityId")
+            except Exception:  # noqa: BLE001 - try again below
+                self.reset()
+            if i < tries - 1:
+                time.sleep(wait_s)
+        return None
+
+    def finish(self, activity_id: int, name: str | None = None, image: Path | None = None) -> dict[str, Any]:
+        """After an upload: name the activity and attach a picture. Each part is best effort; the ride is
+        already on Garmin, so a failure here is reported, never raised."""
+        out: dict[str, Any] = {}
+        g = self.client()
+        if name:
+            try:
+                g.set_activity_name(str(activity_id), name[:120])
+                out["named"] = True
+            except Exception as e:  # noqa: BLE001
+                out["name_error"] = str(e)[:200]
+        if image is not None and Path(image).is_file():
+            try:
+                if hasattr(g, "upload_activity_image"):  # garminconnect >= 0.3
+                    g.upload_activity_image(activity_id, str(image))
+                else:  # older garminconnect: the same call the Connect web app makes
+                    url = f"/activity-service/activity/{activity_id}/image"
+                    data = Path(image).read_bytes()
+                    g.client.post("connectapi", url, files={"file": (Path(image).name, data, "image/png")}, api=True)
+                out["image"] = True
+            except Exception as e:  # noqa: BLE001
+                out["image_error"] = str(e)[:200]
+        return out
+
 
 def interactive_login(tokens: Path) -> None:
     """One-time sign-in. Saves tokens for the server. Prompts on the terminal."""

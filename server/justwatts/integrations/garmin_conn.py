@@ -209,5 +209,41 @@ class GarminConnector(Connector):
             err = str(res.get("error") or "upload failed")
             raise IntegrationError(classify(err), err)
         aid = res.get("activityId")
+        if not res.get("duplicate") and hasattr(self.link, "finish"):
+            aid = self._finish(aid, meta) or aid
         return {"activity_id": aid, "duplicate": bool(res.get("duplicate")),
                 "url": f"https://connect.garmin.com/modern/activity/{aid}" if aid else None}
+
+    def _finish(self, aid, meta: RideMeta):
+        """Name the new Garmin activity after the workout and attach the ride chart. Garmin ignores names
+        inside uploaded FIT files, so this is the only way the name arrives. Never fails the upload."""
+        try:
+            if not aid and hasattr(self.link, "find_activity"):
+                aid = self.link.find_activity(meta.start_ms)
+            if not aid:
+                return None
+            rid = re.sub(r"[^\w\-]+", "", str(meta.ride_id))
+            image = self.rides / "cards" / f"{rid}.png"  # the page's share card, if one was made
+            if not image.is_file():
+                image = self._chart(rid)
+            name = meta.name if meta.name and meta.name != "Just Watts ride" else None
+            self.link.finish(aid, name, image)
+            return aid
+        except Exception:  # noqa: BLE001 - the ride is uploaded; extras are best effort
+            return aid
+
+    def _chart(self, ride_id: str) -> Path | None:
+        import json
+
+        from .. import ridechart
+        try:
+            ride = json.loads((self.rides / f"{ride_id}.json").read_text(encoding="utf-8"))
+            png = ridechart.render(ride)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        if not png:
+            return None
+        out = self.rides / "cards" / f"{ride_id}-chart.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(png)
+        return out
