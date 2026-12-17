@@ -401,6 +401,19 @@ async function call(handler, method, url, { body, headers = {} } = {}) {
     ['GET', '/activity-service/activity/9001', json(200, { metadataDTO: { activityImages: [{ imageId: 'a' }] } })], ['PUT', '/activity-service/', json(200, {})]]);
   await garmin({ fetch: fi3, sleep: async () => {} }).upload(store, FIT, meta);
   ok(!fi3.calls.some(x => x.url.includes('/image')), 'garmin: an existing picture is kept');
+  // hub: Garmin forwards to intervals.icu, whose own auto upload is off: it still goes along, to rename Garmin's copy
+  const raw2 = memoryStore(), u3 = userStore(raw2, KEY, 'u3');
+  await u3.setSecret('garmin', { di_token: jwt(Date.now() / 1000 + 9999), di_refresh_token: 'r', di_client_id: 'x', expires_at: Date.now() / 1000 + 9999 });
+  await u3.setSecret('intervals', { athlete_id: 'i1', api_key: ICU_KEY });
+  const fh = fakeFetch([['GET', '/activitylist-service/', json(200, [])], ['POST', 'upload-service/upload', json(202, { detailedImportResult: { successes: [{ internalId: 42 }], failures: [] } })],
+    ['GET', '/activity-service/activity/42', json(200, {})], ['PUT', '/activity-service/activity/42', json(200, {})],
+    ['GET', '/athlete/i1/activities?', json(200, [{ id: 'i8', start_date: '2026-12-17T07:00:30Z', elapsed_time: 3600 }])], ['PUT', '/activity/i8', json(200, {})]]);
+  const h3 = hub({ fetch: fh, store: u3, sleep: async () => {} });
+  await h3.setSyncs(['intervals']); await h3.setAuto('garmin', true);
+  const t3 = await h3.upload('r9', FIT, { name: 'Tempo', start_ms: T0, duration_s: 3600, kind: 'indoor' });
+  const iRow = t3.targets.find(x => x.id === 'intervals');
+  eq([iRow.auto, iRow.upload && iRow.upload.activity_id], [false, 'i8'], "hub: forwarded service renames Garmin's copy with auto off");
+  ok(!fh.calls.some(x => x.method === 'POST' && x.url.includes('intervals.icu')), 'hub: nothing uploaded to intervals.icu');
 }
 
 // ---------- planned: same fixtures as Python, and core.js must read the result ----------
