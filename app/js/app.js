@@ -416,7 +416,6 @@ let sensKind = null;
 let simW = 200;  // the simulated trainer's power until the server reports one
 function setStatus() {
   const d = S?.devices || {}, mode = d.trainer || 'none';
-  $('#tDot').className = 'dot ' + ({ ble: 'on', wait: 'wait', sim: 'sim' }[mode] || '');
   $('#tTxt').title = mode !== 'ble' ? '' : d.trainer_control === false ? 'This trainer has no FTMS, Wahoo or Tacx control: it reports power, but ERG, grade and level do nothing'
     : { ftms: 'Controlled over FTMS', wahoo: 'Controlled with Wahoo\'s own protocol (no FTMS)', fec: 'Controlled with Tacx FE-C over Bluetooth (no FTMS)' }[d.trainer_protocol] || '';
   const again = d.reconnect?.trainer;  // web: after a reload the browser needs one click to reconnect
@@ -426,17 +425,14 @@ function setStatus() {
   $('#btnSim').hidden = mode === 'ble' || mode === 'wait' || !(account?.me()?.admin || mode === 'sim');  // the simulated trainer: the admin's testing tool $('#btnSim').textContent = mode === 'sim' ? 'Stop simulating' : 'No trainer? Simulate one';
   $('#simRow').hidden = mode !== 'sim';
   if (mode === 'sim' && document.activeElement !== $('#simW')) $('#simW').value = d.sim_w ?? simW;
-  $('#hDot').className = 'dot ' + (d.hr ? 'on' : d.hr_waiting || d.hr_name ? 'wait' : '');
   $('#hTxt').title = '';
   $('#btnHR').textContent = d.hr_name ? (WEB ? 'Disconnect' : 'Options') : d.reconnect?.hr ? 'Reconnect' : 'Connect';
   const zs = d.shifter_name ? d.shifter_state || 'connecting' : null, gear = d.gear ?? 12;  // Zwift Ride shifters
-  $('#zDot').className = 'dot ' + ({ connected: 'on', connecting: 'wait', locked: 'wait' }[zs] || '');
   $('#zTxt').title = zs === 'locked' ? d.error || '' : zs === 'connected' ? `${d.shifter_name}: left shifter easier, right harder` : '';
   $('#btnShift').textContent = zs ? 'Disconnect' : d.reconnect?.shifter ? 'Reconnect' : 'Connect';
   $('#hGear').textContent = zs === 'connected' || gear !== 12 ? `gear ${gear}` : '';
   // power meter (local server only): Bluetooth or ANT+
   const ps = d.power_name ? d.power_state || 'connecting' : null;
-  $('#pmDot').className = 'dot ' + ({ connected: 'on', connecting: 'wait' }[ps] || '');
   $('#pmTxt').title = d.power_name ? `${d.power_name}${d.power_transport === 'ant' ? ' (ANT+)' : ''}` + (ps !== 'connected' && d.power_transport === 'ant' && d.ant?.error ? `. ${d.ant.error}` : '') : '';
   $('#btnPM').textContent = ps ? 'Options' : 'Connect';
   if (d.hr_transport === 'ant') $('#hTxt').title = `${d.hr_name || 'Strap'} (ANT+)` + (d.ant?.error ? `. ${d.ant.error}` : '');
@@ -457,12 +453,22 @@ const DEV_ICON = {
 };
 const DEV_WORD = { control: 'Trainer control', power: 'Power', cadence: 'Cadence', speed: 'Speed', hr: 'Heart rate', gears: 'Gears' };
 const DEV_UNIT = { power: ' W', cadence: ' rpm', speed: ' km/h', hr: ' bpm' };
+const TP_ICON = {
+  ble: '<path d="M6.5 6.5l7 7-3.5 3.5v-14l3.5 3.5-7 7"/>',
+  ant: '<rect x="2" y="5" width="16" height="10" rx="3"/><text x="10" y="12.3" text-anchor="middle">ANT+</text>',
+  sim: '<path d="M10 3v3M10 14v3M3 10h3M14 10h3"/><circle cx="10" cy="10" r="2.5"/>',
+};
+function devIcon(sel, transport, cls, label) {  // transport: ble | ant | sim; cls: on | wait | sim | bad | '' (off)
+  const el = $(sel);
+  el.className = 'tp ' + cls;
+  el.innerHTML = '<svg viewBox="0 0 20 20" role="img" aria-label="' + esc(label) + '"><title>' + esc(label) + '</title>' + TP_ICON[transport] + '</svg>';
+}
 function devMeta(sel, transport, state, data) {  // data: [[kind, value or null, recorded from here?], ...]
   const icons = data.map(([k, v, rec]) => {
     const t = DEV_WORD[k] + (v != null && v !== '' ? ': ' + v + (DEV_UNIT[k] || '') : '') + (rec ? ' (recorded from this device)' : '');
     return '<svg viewBox="0 0 20 20" role="img" class="' + (rec ? 'rec' : '') + '" aria-label="' + esc(t) + '"><title>' + esc(t) + '</title>' + DEV_ICON[k] + '</svg>';
   }).join('');
-  $(sel).innerHTML = [transport, state].filter(Boolean).map(x => '<span>' + esc(x) + '</span>').join('<span>·</span>') + (icons ? '<span class="di">' + icons + '</span>' : '');
+  $(sel).innerHTML = (state ? '<span>' + esc(state) + '</span>' : '') + (icons ? '<span class="di">' + icons + '</span>' : '');
 }
 function renderDevRows(d, mode, ps, zs, gear) {
   const list = d.sources?.list || [], used = d.sources?.used || {};
@@ -472,21 +478,28 @@ function renderDevRows(d, mode, ps, zs, gear) {
   const on = mode === 'ble' || mode === 'wait';
   $('#tTxt').textContent = mode === 'sim' ? 'Simulated trainer' : on ? d.trainer_name || 'Trainer' : 'Trainer';
   const tv = vals('trainer'), ctl = mode === 'sim' || (mode === 'ble' && d.trainer_control !== false);
-  devMeta('#tMeta', on ? 'Bluetooth' : '', { none: 'Not connected', wait: 'Connecting…', ble: d.trainer_control === false ? 'Connected, power only' : 'Connected', sim: 'Simulated' }[mode] || 'Not connected',
+  devIcon('#tDot', mode === 'sim' ? 'sim' : 'ble', { ble: 'on', wait: 'wait', sim: 'sim' }[mode] || '',
+    mode === 'sim' ? 'Simulated trainer' : 'Bluetooth: ' + ({ ble: 'connected', wait: 'connecting' }[mode] || 'not connected'));
+  devMeta('#tMeta', '', { none: 'Not connected', wait: 'Connecting…', ble: d.trainer_control === false ? 'Power only' : '', sim: '' }[mode] ?? 'Not connected',
     mode === 'ble' || mode === 'sim' ? [...(ctl ? [['control', null, true]] : []), ...fields('trainer', tv, WEB || mode === 'sim' ? ['power', 'cadence', 'speed'] : ['power', 'speed'])] : []);
   // heart rate
   const hrOn = !!(d.hr || d.hr_name || d.hr_waiting);
   $('#hTxt').textContent = d.hr_name || 'Heart rate';
-  devMeta('#hMeta', hrOn ? (d.hr_transport === 'ant' ? 'ANT+' : 'Bluetooth') : '',
-    d.hr ? 'Connected' : d.hr_state === 'waiting_heartbeat' ? 'Waiting for a heartbeat (wet the contacts)' : d.hr_state === 'connecting' ? 'Connecting…' : hrOn ? 'Waiting' : 'Not connected',
+  const hrT = d.hr_transport === 'ant' ? 'ant' : 'ble', hrS = d.hr ? 'on' : hrOn ? 'wait' : '';
+  devIcon('#hDot', hrT, hrS, (hrT === 'ant' ? 'ANT+' : 'Bluetooth') + ': ' + ({ on: 'connected', wait: 'connecting' }[hrS] || 'not connected'));
+  devMeta('#hMeta', '',
+    d.hr ? '' : d.hr_state === 'waiting_heartbeat' ? 'Waiting for a heartbeat (wet the contacts)' : d.hr_state === 'connecting' ? 'Connecting…' : hrOn ? 'Waiting' : 'Not connected',
     d.hr ? [['hr', d.hr, WEB || used.hr === 'hr']] : []);
   // power meter (local server)
   $('#pmTxt').textContent = d.power_name || 'Power meter';
-  devMeta('#pmMeta', ps ? (d.power_transport === 'ant' ? 'ANT+' : 'Bluetooth') : '',
-    ps === 'connected' ? 'Connected' : ps ? 'Connecting…' : 'Not connected', ps === 'connected' ? fields('power', vals('power'), ['power', 'cadence']) : []);
+  const pmT = d.power_transport === 'ant' ? 'ant' : 'ble', pmS = ps === 'connected' ? 'on' : ps ? 'wait' : '';
+  devIcon('#pmDot', pmT, pmS, (ps ? (pmT === 'ant' ? 'ANT+' : 'Bluetooth') : 'Bluetooth or ANT+') + ': ' + ({ on: 'connected', wait: 'connecting' }[pmS] || 'not connected'));
+  devMeta('#pmMeta', '',
+    ps === 'connected' ? '' : ps ? 'Connecting…' : 'Not connected', ps === 'connected' ? fields('power', vals('power'), ['power', 'cadence']) : []);
   // shifters
   $('#zTxt').textContent = d.shifter_name || 'Shifters';
-  devMeta('#zMeta', zs ? 'Bluetooth' : '', { connected: 'Connected', connecting: 'Connecting…', locked: 'Locked' }[zs] || 'Not connected',
+  devIcon('#zDot', 'ble', { connected: 'on', connecting: 'wait', locked: 'bad' }[zs] || '', 'Bluetooth: ' + ({ connected: 'connected', connecting: 'connecting', locked: 'locked' }[zs] || 'not connected'));
+  devMeta('#zMeta', '', { connected: '', connecting: 'Connecting…', locked: 'Locked' }[zs] ?? 'Not connected',
     zs === 'connected' || gear !== 12 ? [['gears', gear, false]] : []);
 }
 // Settings > Sensors: every connected source with what it sends now, the reading in use marked
