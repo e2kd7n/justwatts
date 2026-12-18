@@ -242,3 +242,15 @@ def test_kickr_grade_waits_for_the_simulation_setup_answer(rig):
     until(lambda: ftms.wahoo_erg(150) in c.writes, "ERG 150")
     h.want({"k": "sim", "g": 2})
     until(lambda: ftms.wahoo_grade(2) in c.writes, "grade without an answer", t=3)
+
+
+def test_smart_bikes_are_listed_as_trainers_and_marked_untested(rig):
+    h, ble, gatt = rig
+    ble.advertise("B1", "KICKR BIKE 1A2B", [ftms.FTMS_SERVICE])
+    ble.advertise("B2", "Tacx Neo Bike 0042", [ftms.TACX_SERVICE])
+    ble.advertise("B3", "SB20 0007", [ftms.FTMS_SERVICE])
+    ble.advertise("T1", "Zwift Hub", [ftms.FTMS_SERVICE])
+    notes = {d["name"]: d["note"] for d in h.scan("trainer", 0.1)}
+    assert notes["KICKR BIKE 1A2B"] == "FTMS · smart bike (untested)"
+    assert notes["Tacx Neo Bike 0042"] == "Tacx FE-C · smart bike (untested)"
+    assert notes["SB20 0007"] == "FTMS · smart bike (untested)" and notes["Zwift Hub"] == "FTMS"

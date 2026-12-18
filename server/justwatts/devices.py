@@ -15,6 +15,7 @@ import asyncio
 import json
 import os
 import random
+import re
 import threading
 import time
 from pathlib import Path
@@ -46,6 +47,9 @@ class ShifterLocked(Exception):
 SHIFTER_LOCKED = ("Zwift Ride locked. Open the Zwift app (free login), pair the Ride there, close Zwift, "
                   "then it connects here for about 24 hours.")
 KINDS = ("trainer", "hr", "shifter", "power", "fan")
+# smart bikes: ridden as trainers (FTMS, or Tacx FE-C); their own shift buttons aren't read (Zwift Ride's are,
+# as shifters). Not tested on any of them: the scan says so.
+SMART_BIKE = re.compile(r"KICKR ?BIKE|NEO ?BIKE|\bSB20\b|STAGES ?BIKE|ZWIFT ?RIDE", re.I)
 
 
 class Readings:
@@ -375,6 +379,8 @@ class DeviceHub:
                         continue
                 elif kind == "trainer":
                     note = "FTMS"
+                if kind == "trainer" and note and SMART_BIKE.search(name):
+                    note += " · smart bike (untested)"
                 elif kind == "fan" and svc not in uuids:
                     if not name.upper().startswith(("HEADWIND", "KICKR HEADWIND")):
                         continue  # the Headwind may advertise by name only
