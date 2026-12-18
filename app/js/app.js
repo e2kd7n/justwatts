@@ -455,7 +455,7 @@ const DEV_WORD = { control: 'Trainer control', power: 'Power', cadence: 'Cadence
 const DEV_UNIT = { power: ' W', cadence: ' rpm', speed: ' km/h', hr: ' bpm' };
 const TP_ICON = {
   ble: '<path d="M6.5 6.5l7 7-3.5 3.5v-14l3.5 3.5-7 7"/>',
-  ant: '<rect x="2" y="5" width="16" height="10" rx="3"/><text x="10" y="12.3" text-anchor="middle">ANT+</text>',
+  ant: '<text x="10" y="13.4" text-anchor="middle" textLength="19.5" lengthAdjust="spacingAndGlyphs">ANT+</text>',  // the wordmark alone: a box round it read as a battery
   sim: '<path d="M10 3v3M10 14v3M3 10h3M14 10h3"/><circle cx="10" cy="10" r="2.5"/>',
 };
 function devIcon(sel, transport, cls, label) {  // transport: ble | ant | sim; cls: on | wait | sim | bad | '' (off)

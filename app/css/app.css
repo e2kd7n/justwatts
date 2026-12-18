@@ -82,7 +82,7 @@ nav button.on svg{color:var(--acc)}
 /* connection icon: Bluetooth or ANT+, coloured by state */
 .tp{flex:none;width:22px;height:22px;margin-right:8px;display:grid;place-items:center;color:var(--faint)}
 .tp svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.tp svg text{fill:currentColor;stroke:none;font:700 6.4px var(--font)}
+.tp svg text{fill:currentColor;stroke:none;font:italic 800 9px var(--font);letter-spacing:-.2px}
 .tp.on{color:var(--good)}.tp.wait{color:var(--warn)}.tp.sim{color:var(--sim)}.tp.bad{color:var(--bad)}
 .dmeta svg.rec{color:var(--acc)}
 .dtx>span.opens{cursor:pointer}.dtx>span.opens:hover{text-decoration:underline}
