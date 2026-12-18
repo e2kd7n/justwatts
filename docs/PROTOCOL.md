@@ -271,6 +271,18 @@ else Cycling Power alone (power, cadence and speed, no control). `devices.traine
   setup the grade waits (up to 1 s) for its answer `01 43`: a 2015 KICKR refused a grade sent straight after
   it as busy (GATT error `0x80`).
 
+## ERG guard (local app)
+
+- Release: with a cadence source, cadence under `ergReleaseRpm` (55) for 2 s switches ERG to a light level
+  (3 of 25) and a notice; over `ergResumeRpm` (70) for 1 s it eases back to the target over 3 s (at once if
+  the rider is already at it). Starting or resuming doesn't count as slow until cadence has reached 70. Pausing asks
+  for the light level too, and resuming eases in. `ergRelease: false` turns it off. Event lines
+  `ERG RELEASED ...`, `ERG BACK ...`; state `ride.erg_released`.
+- Lead: ERG targets go out `ride.erg_lead_s` ahead of the plan, so the trainer has settled when the chart
+  says the step starts. `ergLead`: `"auto"` (each trainer's measured settle time, kept in `erg_lead.json` by
+  address; 3 s until measured, 1-6 s) or seconds 0-6. Recorded targets, scoring and the chart keep the
+  plan's own time. Real trainers in ERG only.
+
 ## Power meters and sources
 
 - Bluetooth Cycling Power `0x1818`, measurement `0x2A63`: instantaneous power; cadence from the crank
