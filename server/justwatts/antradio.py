@@ -165,8 +165,10 @@ class UsbTransport:
 class AntRadio:
     def __init__(self, on_data: Callable[[str, bytes, float], None], on_state: Callable[[str, str], None] | None = None,
                  transport: Callable[[], object] | None = None, log: Callable[[str], None] | None = None,
-                 clock: Callable[[], float] = time.monotonic, backoff: float = 1.0, key: list[int] | None = None):
+                 clock: Callable[[], float] = time.monotonic, backoff: float = 1.0, key: list[int] | None = None,
+                 trace: Callable[[str, bytes], None] | None = None):
         self.on_data = on_data
+        self.trace = trace  # debug log: ("IN"|"OUT", serial frame)
         self.on_state = on_state or (lambda kind, state: None)
         self.make_transport = transport or UsbTransport
         self.log = log or (lambda m: None)
@@ -337,6 +339,8 @@ class AntRadio:
         self._config, self._open_ch = {}, set()
 
     def _write(self, data: bytes) -> None:
+        if self.trace:
+            self.trace("OUT", data)
         self._t.write(data)
 
     def _read(self, timeout_ms: int) -> list[tuple[int, bytes]]:
@@ -345,6 +349,9 @@ class AntRadio:
             return []
         msgs = self._parser.feed(data)
         self.stats["bad"] = self._parser.bad
+        if self.trace:
+            for mid, p in msgs:
+                self.trace("IN", ant.message(mid, p))
         return msgs
 
     def _pump(self, timeout_ms: int) -> None:

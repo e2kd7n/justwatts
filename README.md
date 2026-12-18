@@ -164,8 +164,14 @@ plus an `X-HW: 1` header; the CLI uses a bearer token from a 0600 file. Details 
 | `JUSTWATTS_TOKEN` | from `<data>/token` | API token for the CLI |
 | `JUSTWATTS_GARMIN` | auto | `off` disables Garmin, `on` forces it for a non-default data dir |
 | `JUSTWATTS_BLE` | `on` | `off` disables Bluetooth |
+| `JUSTWATTS_ANT` | `on` | `off` disables the ANT+ stick |
+| `JUSTWATTS_DEBUG` | off | `devices` (or `serve --debug-devices`) logs every byte to and from the trainer, sensors and ANT+ stick to `<data>/debug/` |
 | `JUSTWATTS_STRAVA_RELAY` | justwatts.com | Strava token service for the shared app; `off` allows only your own API app |
 | `JUSTWATTS_STRAVA_CLIENT_ID` | `168528` | Strava client ID used with that token service |
+
+Logs stay on this computer. The event log (`<data>/live/events.log`, also kept with each ride) and the device
+debug log (`<data>/debug/`, last 5 files of at most 50 MB) are never uploaded, served or attached: uploads carry
+only the FIT file and a summary. To share a log, send the file yourself.
 
 Older `OPENSPIN_*` and `HW_*` names still work. An existing `~/.openspin` data dir keeps being used,
 and older data dirs move to `~/.justwatts` on first start.

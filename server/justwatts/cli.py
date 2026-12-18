@@ -28,6 +28,8 @@ def cmd_serve(args) -> int:
         cfg.garmin = False
     if args.no_ble:
         cfg.ble = False
+    if args.debug_devices:
+        cfg.debug_devices = True
     serve(cfg)
     return 0
 
@@ -150,6 +152,9 @@ def build_parser() -> argparse.ArgumentParser:
     sv = sub.add_parser("serve", parents=[common], help="run the local server + web app")
     sv.add_argument("--no-garmin", action="store_true", help="disable Garmin entirely (also: JUSTWATTS_GARMIN=off)")
     sv.add_argument("--no-ble", action="store_true", help="disable Bluetooth (also: JUSTWATTS_BLE=off)")
+    sv.add_argument("--debug-devices", action="store_true",
+                    help="log every byte from and to the trainer, sensors and ANT+ stick to <data>/debug "
+                         "(also: JUSTWATTS_DEBUG=devices); the files stay on this computer")
     sv.set_defaults(fn=cmd_serve)
     sub.add_parser("login-garmin", parents=[common], help="one-time Garmin Connect sign-in").set_defaults(fn=cmd_login)
 

@@ -22,6 +22,7 @@ from . import __version__
 from .config import Config
 from .events import parse_line, tail_lines
 from .devices import DeviceHub
+from .devlog import DeviceTrace
 from .engine import RideEngine
 from . import history as H
 from .strava import StravaError, StravaLink, summary_text
@@ -589,8 +590,10 @@ class AppServer(ThreadingHTTPServer):
         self._rides_cache: dict[str, tuple[float, dict]] = {}
         self.settings_lock = threading.Lock()
         self.settings = self._load_settings()
+        trace = DeviceTrace(cfg.debug_dir) if cfg.debug_enabled and hub is None else None
         self.hub = hub or DeviceHub(cfg.data / "devices.json", ble_enabled=cfg.ble_enabled,
-                                    log=(lambda m: None) if quiet else (lambda m: print("devices:", m, flush=True)))
+                                    log=(lambda m: None) if quiet else (lambda m: print("devices:", m, flush=True)),
+                                    trace=trace)
         self.hub.settings = lambda: self.settings  # the rider's source picks (settings `src`)
         cfg.live_dir  # moves the ride in progress from an older data layout before the engine resumes it
         self.engine = RideEngine(self.hub, cfg.data, self.log_event, lambda: self.settings)
@@ -848,6 +851,8 @@ def serve(cfg: Config | None = None) -> None:
     print(f"  data:   {c.data}")
     print(f"  token:  {c.token_file}")
     print(f"  garmin: {'on' if srv.garmin_enabled else 'off'}   bluetooth: {'on' if srv.hub.ble_enabled else 'off'}")
+    if srv.hub.trace is not None:
+        print(f"  debug:  every device byte -> {srv.hub.trace.folder} (stays on this computer)")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

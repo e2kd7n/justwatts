@@ -107,3 +107,18 @@ on the pedals, then press it. The answer (offset) shows as a message.
 | No libusb found | `pip install libusb-package`, or install libusb from your package manager. |
 | Power meter stays "connecting" | Turn the cranks: power meters sleep. A bike computer paired to it at the same time is fine (ANT+ broadcasts to any number of receivers). |
 | Cadence shows "from trainer: power meter quiet" | The power meter stopped sending (asleep, out of range, flat battery). |
+
+### Device debug log
+
+`justwatts serve --debug-devices` (or `JUSTWATTS_DEBUG=devices`) writes every byte to and from the trainer,
+sensors and ANT+ stick to `<data>/debug/devices-<time>.log`, with the server's own device messages in between:
+
+```
+2026-01-01T08:00:11.412 5123.402 OUT trainer:00:11:22:33:44:55 a026e005 429600    ERG 150 W to a KICKR
+2026-01-01T08:00:11.470 5123.461 IN  trainer:00:11:22:33:44:55 a026e005 0142      the KICKR: done
+2026-01-01T08:00:11.702 5123.693 IN  ant stick a40e4e011001ff5ac800c800...        a power meter page
+2026-01-01T08:00:11.705 5123.695 --- trainer connected: Wahoo KICKR 1A2B (Wahoo control)
+```
+
+The files stay on this computer (the last 5, at most 50 MB each): nothing uploads, serves or copies them into
+rides. Bluetooth addresses and device numbers are in them, so look before you send one to anyone.

@@ -63,12 +63,16 @@ class DeviceHub:
     def __init__(self, store: Path | None = None, ble_enabled: bool | None = None, ble: Any = None,
                  clock: Callable[[], float] = time.monotonic, log: Callable[[str], None] | None = None,
                  backoff: float = 1.0, cp_timeout: float = 1.5, ant_enabled: bool | None = None,
-                 ant_transport: Callable[[], Any] | None = None):
+                 ant_transport: Callable[[], Any] | None = None, trace: Any = None):
         self.store = store
+        self.trace = trace  # DeviceTrace: every byte in and out, local file (--debug-devices)
         self.ble_enabled = ble_enabled_by_env() if ble_enabled is None else ble_enabled
         self._ble = ble  # injectable module with BleakClient / BleakScanner (tests pass a fake)
         self.clock = clock
         self.log = log or (lambda m: None)
+        if trace is not None:  # the hub's own messages go in too, so the bytes read in context
+            say = self.log
+            self.log = lambda m: (trace.note(m), say(m))[1]
         self.r = Readings()
         # each source's latest values and when they came: {"v": {field: value}, "t": {field: time}}
         self.src: dict[str, dict] = {k: {"v": {}, "t": {}} for k in ("trainer", "power", "hr")}
@@ -162,6 +166,8 @@ class DeviceHub:
     def stop(self) -> None:
         if self._radio:
             self._radio.stop()
+        if self.trace is not None:
+            self.trace.close()
         if self._loop:
             async def close():
                 for t in list(self._tasks.values()):
@@ -210,6 +216,7 @@ class DeviceHub:
         return {"trainer": self.mode, "trainer_name": (self.trainer or {}).get("name") if self.mode != "sim" else "Simulated",
                 "trainer_address": (self.trainer or {}).get("address"),
                 "trainer_protocol": self.tproto if self.mode == "ble" else None,
+                "debug_log": str(self.trace.folder) if self.trace is not None else None,
                 "trainer_control": self.tproto != "cps" if self.mode == "ble" else None,
                 "hr": self.r.hr_src if hr_on else None, "hr_name": (self.hr or {}).get("name"),
                 "hr_connected": self.hr_connected, "hr_waiting": bool(self.r.hr_src) and not hr_on,
@@ -333,6 +340,9 @@ class DeviceHub:
                     if kind in ("hr", "power"):
                         d["transport"] = "ble"
                     out.append(d)
+                if self.trace is not None:
+                    self.trace.note(f"scan {kind}: {dev.address} {name!r} rssi={getattr(adv, 'rssi', None)} "
+                                    f"services={sorted(uuids)} kept={bool(out) and out[-1]['address'] == dev.address}")
             return sorted(out, key=lambda d: -(d["rssi"] or -999))
         return self._run(go(), timeout + 10)
 
@@ -600,10 +610,37 @@ class DeviceHub:
                     self.hr_state = "connecting"
         return cb
 
+    def _new_client(self, ble: Any, kind: str, address: str) -> Any:
+        """A Bluetooth client; with the debug log on, every notification and write is written to it."""
+        c = ble.BleakClient(address, disconnected_callback=self._lost(kind), timeout=15)
+        tr = self.trace
+        if tr is None:
+            return c
+        dev = f"{kind}:{address}"
+        notify, write = c.start_notify, c.write_gatt_char
+
+        def short(char: Any) -> str:
+            u = str(getattr(char, "uuid", char)).lower()
+            return u[4:8] if u.startswith("0000") and u.endswith("-0000-1000-8000-00805f9b34fb") else u[:8]
+
+        async def start_notify(char, cb, *a, **kw):
+            ch = short(char)
+
+            def logged(sender, data):
+                tr.write("IN", dev, ch, data)
+                return cb(sender, data)
+            return await notify(char, logged, *a, **kw)
+
+        async def write_gatt_char(char, data, *a, **kw):
+            tr.write("OUT", dev, short(char), data)
+            return await write(char, data, *a, **kw)
+        c.start_notify, c.write_gatt_char = start_notify, write_gatt_char
+        return c
+
     async def _connect_trainer(self) -> None:
         ble = self.ble_module()
         await self._teardown("trainer")
-        c = ble.BleakClient(self.trainer["address"], disconnected_callback=self._lost("trainer"), timeout=15)
+        c = self._new_client(ble, "trainer", self.trainer["address"])
         self._tclient = c
         await c.connect()
         proto = self._trainer_protocol(c)
@@ -852,7 +889,7 @@ class DeviceHub:
     async def _connect_hr(self) -> None:
         ble = self.ble_module()
         await self._teardown("hr")
-        c = ble.BleakClient(self.hr["address"], disconnected_callback=self._lost("hr"), timeout=15)
+        c = self._new_client(ble, "hr", self.hr["address"])
         self._hclient = c
         await c.connect()
         name = self.hr.get("name") or "strap"
@@ -889,7 +926,7 @@ class DeviceHub:
         """Zwift Ride: subscribe, then write "RideOn"; button reports arrive as notifications."""
         ble = self.ble_module()
         await self._teardown("shifter")
-        c = ble.BleakClient(self.shifter["address"], disconnected_callback=self._lost("shifter"), timeout=15)
+        c = self._new_client(ble, "shifter", self.shifter["address"])
         self._sclient = c
         await c.connect()
         uuids = {str(s.uuid).lower() for s in (getattr(c, "services", None) or [])}
@@ -917,7 +954,7 @@ class DeviceHub:
         """Bluetooth power meter (Cycling Power service): power, and cadence from the crank revolutions."""
         ble = self.ble_module()
         await self._teardown("power")
-        c = ble.BleakClient(self.power["address"], disconnected_callback=self._lost("power"), timeout=15)
+        c = self._new_client(ble, "power", self.power["address"])
         self._pclient = c
         await c.connect()
         self._crank = ftms.CrankCadence()
@@ -947,8 +984,10 @@ class DeviceHub:
         if not self.ant_enabled:
             raise RuntimeError("ANT+ is disabled (JUSTWATTS_ANT=off)")
         if self._radio is None:
+            tr = self.trace
             self._radio = AntRadio(self._on_ant, self._on_ant_state, transport=self._ant_transport, log=self.log,
-                                   clock=self.clock, backoff=self.backoff)
+                                   clock=self.clock, backoff=self.backoff,
+                                   trace=(lambda d, b: tr.write(d, "ant", "stick", b)) if tr else None)
         return self._radio
 
     def _ant_want(self, kind: str) -> None:

@@ -72,6 +72,7 @@ class Config:
     app: Path = field(default_factory=_app_dir)
     garmin: bool | None = None  # None = decide from env + data dir (see garmin_enabled)
     ble: bool | None = None
+    debug_devices: bool | None = None  # device debug log (None = JUSTWATTS_DEBUG)
 
     def __post_init__(self):
         self.data, self.garmin_tokens, self.app = Path(self.data), Path(self.garmin_tokens), Path(self.app)
@@ -93,6 +94,18 @@ class Config:
         if f in ("on", "1", "true", "yes"):
             return True
         return self.is_default_data or bool(env("GARMIN_TOKENS"))
+
+    @property
+    def debug_enabled(self) -> bool:
+        if self.debug_devices is not None:
+            return self.debug_devices
+        from .devlog import enabled_by_env
+        return enabled_by_env()
+
+    @property
+    def debug_dir(self) -> Path:
+        """Device debug logs: local only, never served, uploaded or copied into rides."""
+        return self.data / "debug"
 
     @property
     def ble_enabled(self) -> bool:
