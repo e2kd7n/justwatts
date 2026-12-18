@@ -345,8 +345,8 @@ class RideEngine:
         last, at = getattr(self, "_fan_last", None), getattr(self, "_fan_at", -1e9)
         if v is None or v == last:
             return
-        if last is not None and abs(v - last) < 5 and v != 0 and now - at < 10:
-            return  # small steps at most every 10 s: the fan's motor hums at every change
+        if last is not None and v != 0 and last != 0 and (abs(v - last) < 3 or (abs(v - last) < 10 and now - at < 20)):
+            return  # the fan's motor hums at every change: ignore wiggles, small steps at most every 20 s
         self._fan_last, self._fan_at = v, now
         self.hub.fan_set(v)
 
