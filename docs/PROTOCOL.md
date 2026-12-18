@@ -322,7 +322,7 @@ else Cycling Power alone (power, cadence and speed, no control). `devices.traine
   (type 11, period 8182) page `0x10` (power from accumulated power / events, cadence byte 3), page `0x12`
   crank torque (cadence from crank ticks and period when page `0x10` has none), page `0x01` calibration.
   RF 57, network 0 with the ANT+ key from `openant`. Paired devices: `ant:<type>:<device number>:<transmission type>`.
-- `POST /api/devices` kinds: `trainer`, `hr`, `shifter`, `power`; `rename` (`name`, empty for the
+- `POST /api/devices` kinds: `trainer`, `hr`, `shifter`, `power`, `fan`; `rename` (`name`, empty for the
   device's own) keeps the rider's name for a device by address (`names` in `devices.json`). `scan` for `hr` and `power` lists both
   radios (`transport`: `ble` or `ant`) and returns `warnings` for a radio that failed. `calibrate` (kind
   `power`) asks an ANT+ power meter for a zero offset; the answer is `devices.calibration`.
