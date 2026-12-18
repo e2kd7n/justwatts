@@ -45,7 +45,7 @@ class HostileBle:
         class Client:
             def __init__(self, address, disconnected_callback=None, timeout=30):
                 self.address, self.cb, self.notify, self.is_connected = address, disconnected_callback, {}, False
-                self.registrations = 0
+                self.registrations = {}  # per characteristic
                 outer.clients.append(self)
 
             async def connect(self):
@@ -55,7 +55,7 @@ class HostileBle:
                 self.is_connected = True
 
             async def start_notify(self, uuid, cb):
-                self.registrations += 1
+                self.registrations[uuid] = self.registrations.get(uuid, 0) + 1
                 self.notify[uuid] = cb
 
             async def write_gatt_char(self, uuid, data, response=True):
@@ -198,7 +198,7 @@ def test_three_hour_soak(tmp_path, seed):
         assert close / len(riding) > 0.9, f"power follows target in {close / len(riding):.1%} of samples"
         assert not errors, errors
         assert hub.stats["drops"] == drops and hub.stats["connects"] >= drops  # the last drop may still be reconnecting
-        assert all(c.registrations <= 2 for c in ble.clients), "never two handlers on one client"
+        assert all(n == 1 for c in ble.clients for n in c.registrations.values()), "never two handlers on one characteristic"
         assert step_checks >= 30
         # ---------- archive + FIT ----------
         res = eng.control("end", {})
