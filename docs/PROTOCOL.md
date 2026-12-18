@@ -283,6 +283,15 @@ else Cycling Power alone (power, cadence and speed, no control). `devices.traine
   address; 3 s until measured, 1-6 s) or seconds 0-6. Recorded targets, scoring and the chart keep the
   plan's own time. Real trainers in ERG only.
 
+## Batteries and makers (local app)
+
+- `devices.battery`: `{kind: {"status": "new"|"good"|"ok"|"low"|"critical", "volts", "pct", "at"}}` from
+  ANT+ common page `0x52` (heart rate page 7) or the Bluetooth Battery Service `0x2A19`; a change to low or
+  critical logs a line. The page shows it in the device's Options panel and warns once.
+- ANT+ scans name devices by maker (common page `0x50`, heart rate page 2; remembered by address as
+  `makers` in `devices.json`) and flag a power broadcast with wheel-torque pages (`0x11`) as a trainer's
+  own (`trainer_broadcast`), listed last.
+
 ## Power meters and sources
 
 - Bluetooth Cycling Power `0x1818`, measurement `0x2A63`: instantaneous power; cadence from the crank
