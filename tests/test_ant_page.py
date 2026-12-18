@@ -1,0 +1,62 @@
+"""The page's Sensors parts (power meter row, Settings > Sensors, the cadence tile) with the real app.js,
+against a server with a fake Bluetooth trainer and an ANT+ power meter on a fake stick."""
+import json
+import struct
+import subprocess
+import threading
+import time
+
+from conftest import REPO
+from justwatts import ant, ftms
+from test_ant_server import p10, rig  # noqa: F401 - the server fixture
+from test_app_smoke import FastTicker
+from test_ftms_devices import until
+
+SCRIPT = REPO / "tests" / "js" / "sensors_page.mjs"
+
+
+def test_sensors_on_the_page(node, rig):  # noqa: F811
+    server, hub, stick, ble, req = rig
+    server.cfg.app = REPO / "app"
+    pm = stick.sensor(ant.POWER_TYPE, 4321)
+    ble.advertise("AA", "Zwift Hub", [ftms.FTMS_SERVICE])
+    assert req("POST", "/api/devices", {"action": "connect", "kind": "power", "address": "ant:11:4321:5",
+                                        "name": "ANT+ power meter 4321"})[0] == 200
+    assert req("POST", "/api/devices", {"action": "connect", "kind": "trainer", "address": "AA", "name": "Zwift Hub"})[0] == 200
+    until(lambda: hub.mode == "ble", "trainer connected")
+    trainer = [c for c in ble.clients if c.is_connected and ftms.INDOOR_BIKE_DATA in c.notify][-1]
+
+    stop = threading.Event()
+
+    def feed():  # the trainer (rough cadence 60) and the power meter (90 rpm), until the rider picks the power meter
+        ev = [0, 0]
+        while not stop.is_set():
+            trainer.notify[ftms.INDOOR_BIKE_DATA](None, bytearray(
+                struct.pack("<H", 0x0044) + struct.pack("<H", 3000) + struct.pack("<H", 120) + struct.pack("<h", 201)))
+            if (server.settings.get("src") or {}).get("cadence") == "power":
+                pm.on = False  # ...then it goes quiet (asleep, out of range)
+            else:
+                ev[0] += 1
+                ev[1] += 200
+                pm.send(p10(ev[0], ev[1], 200, 90))
+            time.sleep(0.1)
+    t = threading.Thread(target=feed, daemon=True)
+    t.start()
+    try:
+        with FastTicker(server.engine, period=0.1):
+            p = subprocess.run([node, str(SCRIPT), str(server.cfg.port)], capture_output=True, text=True, timeout=90, encoding="utf-8")
+    finally:
+        stop.set()
+        t.join()
+    assert p.returncode == 0, p.stderr
+    out = json.loads(p.stdout)
+    f = out["first"]
+    assert f["pmTxt"] == "90 rpm" and f["btnPM"] == "Disconnect" and "(ANT+)" in f["pmTitle"]
+    assert "ANT+ power meter 4321" in f["table"] and "Zwift Hub" in f["table"]
+    assert '<td class="use">90 rpm</td>' in f["table"]            # cadence: the power meter's, ticked
+    assert '<td class="use">201 W</td>' in f["table"]             # power: the trainer's (auto)
+    assert f["pick"] == "auto" and f["lCs"].startswith("target ") and f["lC"] == 90
+    assert f["ant"].startswith("In use")
+    fb = out["fallback"]
+    assert fb["lC"] == 60 and fb["lCs"] == "from trainer: power meter quiet"
+    assert '<td class="use">60 rpm</td>' in fb["table"] and "connecting" in fb["table"]
