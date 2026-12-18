@@ -65,6 +65,8 @@ class DeviceHub:
                  backoff: float = 1.0, cp_timeout: float = 1.5, ant_enabled: bool | None = None,
                  ant_transport: Callable[[], Any] | None = None, trace: Any = None):
         self.store = store
+        # the rider's own names for devices, by address (kept in devices.json; shown everywhere, recorded with rides)
+        self.names: dict[str, str] = {str(k): str(v) for k, v in ((self._load().get("names") or {}).items()) if v}
         self.trace = trace  # DeviceTrace: every byte in and out, local file (--debug-devices or the Settings switch)
         self.trace_forced = False  # on from the command line: the page cannot turn it off
         self.ble_enabled = ble_enabled_by_env() if ble_enabled is None else ble_enabled
@@ -216,6 +218,7 @@ class DeviceHub:
             return
         self.store.parent.mkdir(parents=True, exist_ok=True)
         data = {k: getattr(self, k) if self._wanted[k] else self._dormant.get(k) for k in KINDS}
+        data["names"] = self.names
         tmp = self.store.with_suffix(".tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(tmp, self.store)
@@ -240,6 +243,8 @@ class DeviceHub:
                 "power_state": self.power_state if self._wanted["power"] else None,
                 "power_transport": self._transport(self.power) if self._wanted["power"] else None,
                 "sources": self.sources(), "calibration": self.calibration,
+                "device_names": {k: (getattr(self, k) or {}).get("device_name") or (getattr(self, k) or {}).get("name")
+                                 for k in KINDS if self._wanted[k] and getattr(self, k)},
                 "ant": self._radio.status() if self._radio else {"state": "off", "error": None, "stick": None},
                 "ant_enabled": self.ant_enabled,
                 "gear": self.gear, "ble": self.ble_enabled, "error": self.error}
@@ -283,6 +288,15 @@ class DeviceHub:
         return {f: raw.get(f) if raw.get(f) in FIELDS[f][0] else "auto" for f in FIELDS}
 
     def scan(self, kind: str = "trainer", timeout: float = 5.0) -> list[dict]:
+        """Nearby devices, under the rider's own names where they gave one (`device_name` keeps the device's)."""
+        out = self._scan_any(kind, timeout)
+        for d in out:
+            own = self.names.get(d.get("address"))
+            if own:
+                d["device_name"], d["name"] = d.get("name"), own
+        return out
+
+    def _scan_any(self, kind: str = "trainer", timeout: float = 5.0) -> list[dict]:
         """Nearby devices of this kind. Heart rate and power list Bluetooth and ANT+ sensors together;
         if one radio fails the other's results still come back (the failure is in `scan_errors`)."""
         self.scan_errors: list[str] = []
@@ -380,7 +394,8 @@ class DeviceHub:
             self.set_sim(False)
         if self._wanted[kind]:
             self._drop_link(kind)  # a new device for this kind replaces the old one (maybe on the other radio)
-        info = {"address": address, "name": name or address}
+        own = name or address
+        info = {"address": address, "name": self.names.get(address) or own, "device_name": own}
         if is_ant:
             info["transport"] = "ant"
         setattr(self, kind, info)
@@ -393,6 +408,23 @@ class DeviceHub:
             self._ant_want(kind)
         else:
             self._spawn(kind)
+
+    def rename(self, kind: str, name: str) -> dict:
+        """The rider's own name for the connected device of this kind; empty puts its own name back."""
+        info = getattr(self, kind, None)
+        if not info or not self._wanted.get(kind):
+            raise RuntimeError(f"no {kind} connected")
+        name = " ".join(str(name or "").split())[:40]
+        addr = info["address"]
+        info.setdefault("device_name", info.get("name") or addr)
+        if name and name != info["device_name"]:
+            self.names[addr] = name
+            info["name"] = name
+        else:
+            self.names.pop(addr, None)
+            info["name"] = info["device_name"]
+        self._save()
+        return {"name": info["name"], "device_name": info["device_name"]}
 
     def disconnect(self, kind: str) -> None:
         self._wanted[kind] = False

@@ -594,11 +594,18 @@ function renderSensor(d) {
     return `<div class="srow"><span class="sl"><label for="sens-${esc(f)}">${esc(label)}</label><small>${esc(now)} · ${esc(rec)}</small></span>`
       + `<span class="sc"><select id="sens-${esc(f)}"></select></span></div>`;
   }).join('');
+  const own = d.device_names?.[k] || '', cur = sensName(d, k);
+  const nameRow = '<div class="srow"><span class="sl"><label for="sens-name">Name</label><small>' + esc(own && own !== cur ? 'Device name: ' + own + '. Clear to use it again.' : 'Your own name for this device, shown everywhere and in saved rides.') + '</small></span>'
+    + '<span class="sc"><input id="sens-name" maxlength="40" autocomplete="off" spellcheck="false" placeholder="' + esc(own || cur) + '" value="' + esc(cur === own ? '' : cur) + '"><button id="sensNameSave">Save</button></span></div>';
   const cal = k === 'power' && d.power_transport === 'ant'
     ? `<div class="srow"><span class="sl">Zero offset<small>Unclip, crank arms still, no foot on the pedals</small></span><span class="sc"><button id="sensCal"${d.power_state === 'connected' ? '' : ' disabled'}>Calibrate</button></span></div>` : '';
   const box = $('#sensBody'), focus = document.activeElement?.id;
   if (/^sens-/.test(document.activeElement?.id || '')) return;  // never redraw under an open picker
-  box.innerHTML = '<div class="hint">Which device each reading is shown and recorded from. Auto picks the best one sending and falls back if it goes quiet.</div>' + rows + cal;
+  box.innerHTML = nameRow + '<div class="hint">Which device each reading is shown and recorded from. Auto picks the best one sending and falls back if it goes quiet.</div>' + rows + cal;
+  const saveName = () => apiJson('/api/devices', { action: 'rename', kind: k, name: $('#sens-name').value })
+    .then(j => { S.devices = j; toast($('#sens-name').value.trim() ? 'Renamed' : 'Device name restored'); $('#sens-name').blur?.(); setStatus(); }).catch(e => toast(e.message));
+  $('#sensNameSave').onclick = saveName;
+  $('#sens-name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveName(); } };
   for (const [f] of SRC_FIELDS) { const s = $('#sens-' + f); s.innerHTML = $(SENS_SEL[f]).innerHTML; s.value = pick[f] || settings.src?.[f] || 'auto'; s.onchange = e => setSource(f, e.target.value); }
   if ($('#sensCal')) $('#sensCal').onclick = () => $('#btnCal').onclick();
   if (focus && $(`#${focus}`)) $(`#${focus}`).focus?.();

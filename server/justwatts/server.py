@@ -421,10 +421,12 @@ class Handler(SimpleHTTPRequestHandler):
                 hub.connect(kind, str(body["address"]), body.get("name"))
             elif action == "disconnect":
                 hub.disconnect(kind)
+            elif action == "rename":
+                hub.rename(kind, str(body.get("name") or ""))
             elif action == "sim":
                 hub.set_sim(bool(body.get("on", "power" in body or hub.mode != "sim")), body["power"] if "power" in body else ...)
             else:
-                return self.send_json(400, {"error": "action must be scan, connect, disconnect, calibrate or sim"})
+                return self.send_json(400, {"error": "action must be scan, connect, disconnect, rename, calibrate or sim"})
         except (RuntimeError, KeyError, TimeoutError) as e:
             return self.send_json(503, {"error": str(e) or type(e).__name__})
         except Exception as e:  # noqa: BLE001 - BLE stack errors
