@@ -292,6 +292,18 @@ else Cycling Power alone (power, cadence and speed, no control). `devices.traine
   `makers` in `devices.json`) and flag a power broadcast with wheel-torque pages (`0x11`) as a trainer's
   own (`trainer_broadcast`), listed last.
 
+## Spin-down (local app)
+
+- `POST /api/devices {"action": "spindown"}`; progress in `devices.spindown`: `state` `starting`,
+  `speed_up` (with `target_kmh` when the trainer gives a band), `coast`, `done` (`time_ms` on FE-C) or
+  `failed` (`why`). No targets are sent while it runs; the target is sent again after; 2 min without an
+  answer fails it.
+- FTMS: control point `13 01`; the answer carries the speed band (u16 low, high, 0.01 km/h); progress from
+  Fitness Machine Status `0x2ADA` op `0x14` (1 speed up, 2 done, 3 error, 4 stop pedalling).
+- FE-C: calibration request page `0x01` with bit 7 of byte 1 (spin-down); page `0x02` (in progress: speed
+  condition, target speed) and page `0x01` (result, spin-down time ms).
+- Wahoo's own protocol: refused with a reason (its spin-down command isn't public).
+
 ## Power meters and sources
 
 - Bluetooth Cycling Power `0x1818`, measurement `0x2A63`: instantaneous power; cadence from the crank
