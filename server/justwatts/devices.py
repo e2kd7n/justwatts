@@ -1121,8 +1121,9 @@ class DeviceHub:
 
     def _on_ant_state(self, kind: str, state: str) -> None:
         if kind == "stick":
-            if state in ("missing", "access", "nobackend", "nolib"):
-                self.log(f"ANT+ stick: {state}")
+            if state in ("missing", "access", "nobackend", "nolib") and state != getattr(self, "_stick_said", None):
+                self.log(f"ANT+ stick: {state}")  # once per change, not at every retry
+            self._stick_said = state
             return
         if kind not in ("hr", "power") or not self._wanted.get(kind) or not self._is_ant(getattr(self, kind)):
             return

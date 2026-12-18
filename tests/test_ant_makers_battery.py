@@ -106,3 +106,12 @@ def test_ble_battery_service(tmp_path):
     c.notify[DeviceHub.BATTERY_LEVEL](None, bytearray([90]))
     assert h.battery["hr"]["status"] == "good"
     asyncio.run(h._ble_battery("hr", SimpleNamespace(services=[])))  # no Battery Service: nothing, no error
+
+
+def test_a_missing_stick_is_logged_once_per_change(tmp_path):
+    h = DeviceHub(tmp_path / "devices.json", ble_enabled=False, ant_enabled=False)
+    logs = []
+    h.log = logs.append
+    for s in ("missing", "missing", "missing", "open", "missing"):
+        h._on_ant_state("stick", s)
+    assert logs == ["ANT+ stick: missing", "ANT+ stick: missing"]
