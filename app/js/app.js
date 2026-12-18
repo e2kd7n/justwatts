@@ -431,26 +431,66 @@ function setStatus() {
   $('#zTxt').title = zs === 'locked' ? d.error || '' : zs === 'connected' ? `${d.shifter_name}: left shifter easier, right harder` : '';
   $('#btnShift').textContent = zs ? 'Disconnect' : d.reconnect?.shifter ? 'Reconnect' : 'Connect';
   $('#hGear').textContent = zs === 'connected' || gear !== 12 ? `gear ${gear}` : '';
+  // power meter (local server only): Bluetooth or ANT+
+  const ps = d.power_name ? d.power_state || 'connecting' : null, pv = d.sources?.list?.find(x => x.id === 'power')?.values || {};
+  $('#pmDot').className = 'dot ' + ({ connected: 'on', connecting: 'wait' }[ps] || '');
+  $('#pmTxt').textContent = ps === 'connected' ? (pv.cadence != null ? `${pv.cadence} rpm` : pv.power != null ? `${pv.power} W` : 'Power meter') : ps ? 'Power meter…' : 'Power meter off';
+  $('#pmTxt').title = d.power_name ? `${d.power_name}${d.power_transport === 'ant' ? ' (ANT+)' : ''}` + (ps !== 'connected' && d.power_transport === 'ant' && d.ant?.error ? `. ${d.ant.error}` : '') : '';
+  $('#btnPM').textContent = ps ? 'Disconnect' : 'Connect';
+  if (d.hr_transport === 'ant') $('#hTxt').title = `${d.hr_name || 'Strap'} (ANT+)` + (d.ant?.error ? `. ${d.ant.error}` : '');
+  renderSensors(d);
 }
+// Settings > Sensors: every connected source with what it sends now, the reading in use marked
+const SRC_FIELDS = [['power', 'Power', 'W'], ['cadence', 'Cadence', 'rpm'], ['hr', 'HR', 'bpm']];
+let calSeen = null;
+function renderSensors(d) {
+  const box = $('#srcTable'); if (!box || WEB) return;
+  const src = d.sources || {}, list = src.list || [], used = src.used || {};
+  box.innerHTML = !list.length ? '<div class="hint">No sensors connected. Connect a trainer, power meter or heart rate strap under Devices.</div>'
+    : `<table><thead><tr><th>Device</th>${SRC_FIELDS.map(f => `<th>${esc(f[1])}</th>`).join('')}</tr></thead><tbody>${list.map(x => {
+      const st = x.state === 'connected' ? '' : ' · connecting';
+      return `<tr><td>${esc(x.name || x.label)}<small>${esc(`${x.label} · ${x.transport === 'ant' ? 'ANT+' : 'Bluetooth'}${st}`)}</small></td>${SRC_FIELDS.map(([f, , u]) => {
+        const has = f in (x.values || {}), v = x.values?.[f];
+        return !has ? '<td class="off">–</td>' : `<td class="${used[f] === x.id ? 'use' : v == null ? 'off' : ''}">${esc(v == null ? 'quiet' : `${v} ${u}`)}</td>`;
+      }).join('')}</tr>`;
+    }).join('')}</tbody></table>`;
+  const pk = src.pick || {}, sel = { power: '#srcPower', cadence: '#srcCadence', hr: '#srcHr' };
+  for (const [f, id] of Object.entries(sel)) if (document.activeElement !== $(id)) $(id).value = pk[f] || settings.src?.[f] || 'auto';
+  const a = d.ant || {};
+  $('#antTxt').textContent = d.ant_enabled === false ? 'Off (JUSTWATTS_ANT=off)' : a.state === 'ok' ? `In use${a.stick ? ` (${a.stick})` : ''}` : a.state === 'opening' ? 'Opening…' : a.error || 'Not in use';
+  const antPM = d.power_transport === 'ant' && d.power_state === 'connected';
+  $('#btnCal').disabled = !antPM; $('#btnCal').title = antPM ? 'Zero offset: unclip, crank arms still, no foot on the pedals' : 'Needs an ANT+ power meter, connected';
+  const c = d.calibration;
+  if (c && c.state !== 'pending' && c.at !== calSeen) {
+    if (calSeen !== null || Date.now() / 1000 - c.at < 30) toast(c.state === 'done' ? `Power meter calibrated (offset ${c.offset})` : 'Calibration failed. Keep the cranks still and try again.');
+    calSeen = c.at;
+  } else if (calSeen === null && c) calSeen = c.at;
+}
+for (const [f, id] of [['power', '#srcPower'], ['cadence', '#srcCadence'], ['hr', '#srcHr']]) {
+  $(id).onchange = e => { settings.src = { power: 'auto', cadence: 'auto', hr: 'auto', ...settings.src, [f]: e.target.value }; saveSettings(['src']); };
+}
+$('#btnCal').onclick = () => apiJson('/api/devices', { action: 'calibrate', kind: 'power' })
+  .then(() => toast('Calibrating. Keep the cranks still.')).catch(e => toast(e.message));
 let devKind = 'trainer';
 function openDevices(kind) {
-  devKind = kind; $('#devTitle').textContent = { trainer: 'Trainer (FTMS)', shifter: 'Zwift Ride (left shifter)' }[kind] || 'Heart rate strap';
+  devKind = kind; $('#devTitle').textContent = { trainer: 'Trainer (FTMS)', shifter: 'Zwift Ride (left shifter)', power: 'Power meter (Bluetooth or ANT+)' }[kind] || 'Heart rate strap (Bluetooth or ANT+)';
   $('#devList').innerHTML = ''; $('#devModal').classList.add('on'); scanDevices();
 }
 async function scanDevices() {
   const list = $('#devList'); list.innerHTML = '<div class="hint">Scanning…</div>'; $('#devScan').disabled = true;
   try {
     const j = await apiJson('/api/devices', { action: 'scan', kind: devKind, timeout: 5 });
-    list.innerHTML = j.devices.length ? '' : '<div class="hint">Nothing found. Pedal or wet the strap, then scan again.</div>';
+    list.innerHTML = j.devices.length ? '' : `<div class="hint">${esc(devKind === 'power' ? 'Nothing found. Turn the cranks to wake the power meter, then scan again.' : 'Nothing found. Pedal or wet the strap, then scan again.')}</div>`;
     for (const d of j.devices) {
-      const b = document.createElement('button');
-      b.innerHTML = `<span>${esc(d.name)}</span><span class="m">${esc(d.rssi ?? '')} dBm</span>`;
+      const b = document.createElement('button'), tag = d.transport === 'ant' ? 'ANT+' : d.transport === 'ble' ? 'Bluetooth' : '';
+      b.innerHTML = `<span>${esc(d.name)}</span><span class="m">${esc([tag, d.rssi != null ? `${d.rssi} dBm` : ''].filter(Boolean).join(' · '))}</span>`;
       b.onclick = async () => {
         try { await apiJson('/api/devices', { action: 'connect', kind: devKind, address: d.address, name: d.name }); $('#devModal').classList.remove('on'); toast('Connecting ' + d.name); }
         catch (e) { toast('Connect failed: ' + e.message); }
       };
       list.appendChild(b);
     }
+    for (const w of j.warnings || []) { const x = document.createElement('div'); x.className = 'hint'; x.textContent = w; list.appendChild(x); }
   } catch (e) { list.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   $('#devScan').disabled = false;
 }
@@ -477,6 +517,10 @@ $('#btnShift').onclick = () => {
   if (S?.devices?.shifter_name) apiJson('/api/devices', { action: 'disconnect', kind: 'shifter' }).catch(e => toast(e.message));
   else if (WEB) apiJson('/api/devices', { action: 'choose', kind: 'shifter' }).catch(e => { if (!/cancel/i.test(e.message)) toast(e.message); });
   else openDevices('shifter');
+};
+$('#btnPM').onclick = () => {
+  if (S?.devices?.power_name) apiJson('/api/devices', { action: 'disconnect', kind: 'power' }).catch(e => toast(e.message));
+  else openDevices('power');
 };
 const shiftGear = d => act('shift', { d });  // toasts "Gear 13", or the +/- it became in ERG or level
 
@@ -613,7 +657,8 @@ async function wake(on) { try { if (on && !wakeLock && navigator.wakeLock) wakeL
 function renderLive() {
   const live = S?.live || {}, p3 = live.power_3s || 0;
   $('#lP').textContent = p3;
-  $('#lPs').textContent = settings.weight > 0 ? (p3 / settings.weight).toFixed(1) + ' W/kg' : '';
+  const pfb = S?.devices?.sources?.fallback?.power, pu = S?.devices?.sources?.used?.power;
+  $('#lPs').textContent = pfb ? `from ${pu === 'power' ? 'power meter' : pu === 'trainer' ? 'trainer' : 'nothing'}` : settings.weight > 0 ? (p3 / settings.weight).toFixed(1) + ' W/kg' : '';
   // distance: along the course, else virtual distance from trainer speed (like the summary); climbed on a course
   const rc = S?.ride?.course; let m = 0;
   if (rc) m = rc.done_m; else for (const x of samples) m += (x[5] || 0) / 3.6;
@@ -622,7 +667,8 @@ function renderLive() {
   $('#cadTile').style.display = cadOn() ? '' : 'none';  // cadence off: no readout, no target
   const cad = live.cadence || 0, [lo, hi] = settings.cadRange || [85, 95];
   $('#lC').textContent = cad;
-  $('#lCs').textContent = `target ${lo}-${hi} rpm`;
+  const fb = S?.devices?.sources?.fallback || {}, from = { trainer: 'trainer', power: 'power meter', hr: 'strap' };
+  $('#lCs').textContent = fb.cadence ? `from ${from[S.devices.sources.used.cadence] || 'nothing'}: ${from[S.devices.sources.pick.cadence]} quiet` : `target ${lo}-${hi} rpm`;
   $('#cadTile').style.setProperty('--hrc', !cad ? 'var(--line)' : cad >= lo && cad <= hi ? 'var(--good)' : cad >= lo - 8 && cad <= hi + 8 ? 'var(--warn)' : 'var(--bad)');
   $('#hrTile').style.display = S?.devices?.hr || S?.devices?.hr_name ? '' : 'none';  // no strap: no HR anywhere
   const hrNow = live.hr || 0, hz = hrZone(hrNow);
