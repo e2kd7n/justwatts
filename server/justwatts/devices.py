@@ -1109,6 +1109,13 @@ class DeviceHub:
         common = antp.common_page(antp.DEVICE_TYPES[kind], page)
         if "maker" in common and self.makers.get(info.get("address")) != common["maker"] and info.get("address"):
             self.makers[info["address"]] = common["maker"]
+            maker = antp.maker_name(common["maker"])
+            for generic, named in ((f"ANT+ power meter ", f"{maker} power meter "), (f"ANT+ heart rate ", f"{maker} heart rate ")):
+                # the maker's page comes about every 30 s, often after connecting: name the device now
+                if maker and str(info.get("device_name", "")).startswith(generic):
+                    info["device_name"] = named + info["device_name"][len(generic):]
+                    if info.get("address") not in self.names:
+                        info["name"] = info["device_name"]
             self._save()
         if "battery" in common:
             self._set_battery(kind, common["battery"])

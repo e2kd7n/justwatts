@@ -73,6 +73,7 @@ def test_ant_battery_and_a_maker_learned_while_connected(tmp_path):
         until(lambda: h.battery.get("power"), "battery")
         assert h.status()["battery"]["power"]["status"] == "good"
         assert h.makers == {"ant:11:46001:5": 29}
+        assert h.power["name"] == "power2max power meter 46001"  # named once its maker page came round
         pm.send(page52(5, 2.4))
         until(lambda: h.battery["power"]["status"] == "critical", "critical")
         assert any("battery critical" in x for x in logs)
