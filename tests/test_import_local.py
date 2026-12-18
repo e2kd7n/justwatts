@@ -40,8 +40,9 @@ class FakeClient:
     def __init__(self, fail=()):
         self.fail, self.calls = set(fail), []
 
-    def connectapi(self, path):
-        self.calls.append(path)
+    def connectapi(self, path, params=None):  # garminconnect 0.3: the query comes as params, never in the path
+        assert "?" not in path, path
+        self.calls.append(path + ("?" + "&".join(f"{k}={v}" for k, v in params.items()) if params else ""))
         key = path.split("?")[0]
         if key in self.fail:
             raise RuntimeError("500 Server Error")
