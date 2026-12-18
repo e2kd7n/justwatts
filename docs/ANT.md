@@ -82,6 +82,12 @@ Listening to power meter 12345 for 10 s (pedal):
 Paired sensors are remembered in `devices.json` and reconnect when the server starts and whenever they
 come back in range (or the stick is plugged back in).
 
+**Which one is my power meter?** The scan names each device by maker once it has said who made it (a
+connection remembers it), and lists a trainer's own ANT+ power broadcast last as "Trainer power ... (not a
+power meter)": a KICKR sends one, with no cadence. Click a connected device to rename it.
+
+**Battery**: open the device's Options panel. A low or critical battery also gets one warning.
+
 **Calibrate** (Settings > Sensors): a zero offset for an ANT+ power meter. Unclip, cranks still, no foot
 on the pedals, then press it. The answer (offset) shows as a message.
 
