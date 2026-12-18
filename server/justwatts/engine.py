@@ -912,11 +912,9 @@ class RideEngine:
     def _note_sensors(self) -> None:
         """Remember (and log once) which device each recorded reading comes from."""
         r, used = self.ride, getattr(self.hub, "used", None)
-        if not used or not hasattr(self.hub, "source_name"):
-            return
+        if not used or not hasattr(self.hub, "source_name") or self.hub.mode == "sim":
+            return  # the simulated trainer is not a sensor (and the web engine logs no such lines)
         now = {f: self.hub.source_name(sid) if sid else None for f, sid in used.items()}
-        if self.hub.mode == "sim":
-            now = {f: "Simulated" for f in used}
         changed = [f for f in now if now[f] != r.sensors_now.get(f)]
         r.sensors_now = now
         for f in changed:

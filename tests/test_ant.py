@@ -395,3 +395,48 @@ def test_ant_check_cli_without_a_stick(stick):
     finally:
         ar.network_key = real
     assert any("No ANT+ stick found" in x for x in lines), lines
+
+
+# ---------- the USB transport, with pyusb stood in for ----------
+def test_usb_open_tries_each_backend_until_one_can_open_the_stick(monkeypatch):
+    import usb.core
+    import usb.util
+    import justwatts.antradio as ar
+
+    class Ep:
+        def __init__(self, addr):
+            self.bEndpointAddress = addr
+
+    class Dev:
+        def __init__(self, ok):
+            self.ok = ok
+
+        def is_kernel_driver_active(self, i):
+            raise NotImplementedError
+
+        def set_configuration(self):
+            if not self.ok:
+                raise usb.core.USBError("Operation not supported or unimplemented on this platform")
+
+        def get_active_configuration(self):
+            return {(0, 0): [Ep(0x01), Ep(0x81)]}
+
+    devs = {"libusb1": Dev(False), "libusb0": Dev(True)}
+    monkeypatch.setattr(ar, "_backends", lambda: ["libusb1", "libusb0"])
+    monkeypatch.setattr(usb.core, "find", lambda idVendor, idProduct, backend: devs[backend] if idProduct == 0x1008 else None)
+    monkeypatch.setattr(usb.util, "find_descriptor", lambda intf, custom_match: next(e for e in intf if custom_match(e)))
+    monkeypatch.setattr(usb.util, "claim_interface", lambda dev, i: None)
+    monkeypatch.setattr(usb.util, "dispose_resources", lambda dev: None)
+    t = ar.UsbTransport()
+    t.open()
+    assert t.dev is devs["libusb0"] and t.name == "ANTUSB2" and t.ep_in.bEndpointAddress == 0x81
+
+    devs["libusb0"] = Dev(False)
+    with pytest.raises(ar.StickError) as e:
+        ar.UsbTransport().open()
+    assert e.value.state == "access" and "not supported" in str(e.value)
+
+    monkeypatch.setattr(usb.core, "find", lambda **kw: None)
+    with pytest.raises(ar.StickError) as e:
+        ar.UsbTransport().open()
+    assert e.value.state == "missing"

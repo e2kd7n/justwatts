@@ -74,33 +74,43 @@ class UsbTransport:
         self.name = None
 
     def open(self) -> None:
+        """Find the stick with each libusb backend in turn and open it with the first that can: the Garmin
+        driver on Windows may be libusb0 (the libusb0 backend opens it) or WinUSB (libusb-1.0)."""
         try:
-            import usb.core
-            import usb.util
+            import usb.core  # noqa: F401
         except ImportError:
             raise StickError("nolib", "(pyusb is missing)") from None
         backends = _backends()
         if not backends:
             raise StickError("nobackend")
-        dev = None
+        errors, seen = [], False
         for be in backends:
             for vid, pid in STICKS:
                 try:
                     dev = usb.core.find(idVendor=vid, idProduct=pid, backend=be)
                 except Exception:  # noqa: BLE001
                     dev = None
-                if dev is not None:
-                    self.name = "ANTUSB-m" if pid == 0x1009 else "ANTUSB2"
-                    break
-            if dev is not None:
-                break
-        if dev is None:
+                if dev is None:
+                    continue
+                seen = True
+                try:
+                    self._claim(dev)
+                except Exception as e:  # noqa: BLE001 - busy, wrong driver, permissions
+                    errors.append(str(e))
+                    continue
+                self.dev, self.name = dev, "ANTUSB-m" if pid == 0x1009 else "ANTUSB2"
+                return
+        if not seen:
             raise StickError("missing")
+        raise StickError("access", f"({errors[-1]})" if errors else "")
+
+    def _claim(self, dev) -> None:
+        import usb.util
         try:
             try:
                 if dev.is_kernel_driver_active(0):
                     dev.detach_kernel_driver(0)
-            except (NotImplementedError, Exception):  # noqa: BLE001 - not on Windows
+            except Exception:  # noqa: BLE001 - not implemented on Windows
                 pass
             dev.set_configuration()
             intf = dev.get_active_configuration()[(0, 0)]
@@ -109,17 +119,14 @@ class UsbTransport:
             self.ep_in = usb.util.find_descriptor(
                 intf, custom_match=lambda e: usb.util.endpoint_direction(e.bEndpointAddress) == usb.util.ENDPOINT_IN)
             if self.ep_in is None or self.ep_out is None:
-                raise StickError("access", "(no bulk endpoints)")
+                raise OSError("no bulk endpoints")
             usb.util.claim_interface(dev, 0)
-        except StickError:
-            raise
-        except Exception as e:  # noqa: BLE001 - busy, wrong driver, permissions
+        except Exception:
             try:
                 usb.util.dispose_resources(dev)
             except Exception:  # noqa: BLE001
                 pass
-            raise StickError("access", f"({e})") from None
-        self.dev = dev
+            raise
 
     def read(self, timeout_ms: int) -> bytes:
         """Bytes from the stick, b'' on timeout. Raises OSError when the stick is gone."""
