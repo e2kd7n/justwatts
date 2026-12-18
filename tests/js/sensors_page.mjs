@@ -84,6 +84,16 @@ await until(() => dev().sources.fallback.cadence && live().cadence === 60, 'fall
 await until(() => /quiet/.test($('#lCs').textContent), 'tile says so');
 out.fallback = { lCs: $('#lCs').textContent, lC: $('#lC').textContent, table: $('#srcTable').innerHTML, pmTxt: $('#pmTxt').textContent };
 
+// 3. the debug log switch: on, the page says where; the trainer says how it is controlled
+out.dbgOff = { txt: $('#dbgTxt').textContent, val: $('#dbgOn').value, open: $('#dbgOpen').style.display, tTitle: $('#tTxt').title };
+$('#dbgOn').value = '1';
+$('#dbgOn').onchange({ target: $('#dbgOn') });
+await until(() => dev().debug_log && /^On\./.test($('#dbgTxt').textContent), 'debug log on');
+out.dbgOn = { txt: $('#dbgTxt').textContent, val: $('#dbgOn').value, open: $('#dbgOpen').style.display };
+window.JustWattsLocal = { openDebugFolder: () => { out.opened = true; } };
+await until(() => $('#dbgOpen').style.display === '', 'show folder in the desktop app');
+$('#dbgOpen').onclick({ preventDefault() {} });
+
 for (const s of streams) s.close();
 process.stdout.write(JSON.stringify(out));
 process.exit(0);

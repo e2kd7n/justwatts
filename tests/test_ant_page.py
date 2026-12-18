@@ -60,3 +60,8 @@ def test_sensors_on_the_page(node, rig):  # noqa: F811
     fb = out["fallback"]
     assert fb["lC"] == 60 and fb["lCs"] == "from trainer: power meter quiet"
     assert '<td class="use">60 rpm</td>' in fb["table"] and "connecting" in fb["table"]
+    off, on = out["dbgOff"], out["dbgOn"]
+    assert off["val"] == "0" and "never uploaded" in off["txt"] and off["open"] == "none"
+    assert off["tTitle"] == "Controlled over FTMS"
+    assert on["val"] == "1" and str(server.cfg.debug_dir) in on["txt"] and on["open"] == "none"  # a browser: no folder button
+    assert out["opened"] is True and server.settings["debugDevices"] is True and hub.trace is not None

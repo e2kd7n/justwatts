@@ -65,14 +65,19 @@ class DeviceHub:
                  backoff: float = 1.0, cp_timeout: float = 1.5, ant_enabled: bool | None = None,
                  ant_transport: Callable[[], Any] | None = None, trace: Any = None):
         self.store = store
-        self.trace = trace  # DeviceTrace: every byte in and out, local file (--debug-devices)
+        self.trace = trace  # DeviceTrace: every byte in and out, local file (--debug-devices or the Settings switch)
+        self.trace_forced = False  # on from the command line: the page cannot turn it off
         self.ble_enabled = ble_enabled_by_env() if ble_enabled is None else ble_enabled
         self._ble = ble  # injectable module with BleakClient / BleakScanner (tests pass a fake)
         self.clock = clock
-        self.log = log or (lambda m: None)
-        if trace is not None:  # the hub's own messages go in too, so the bytes read in context
-            say = self.log
-            self.log = lambda m: (trace.note(m), say(m))[1]
+        say = log or (lambda m: None)
+
+        def log_(m):  # the hub's own messages go in the debug log too, so the bytes read in context
+            tr = self.trace
+            if tr is not None:
+                tr.note(m)
+            say(m)
+        self.log = log_
         self.r = Readings()
         # each source's latest values and when they came: {"v": {field: value}, "t": {field: time}}
         self.src: dict[str, dict] = {k: {"v": {}, "t": {}} for k in ("trainer", "power", "hr")}
@@ -163,6 +168,12 @@ class DeviceHub:
             else:
                 self._spawn(kind)
 
+    def set_trace(self, trace: Any) -> None:
+        """Turn the device debug log on (a DeviceTrace) or off (None)."""
+        old, self.trace = self.trace, trace
+        if old is not None and old is not trace:
+            old.close()
+
     def stop(self) -> None:
         if self._radio:
             self._radio.stop()
@@ -217,6 +228,7 @@ class DeviceHub:
                 "trainer_address": (self.trainer or {}).get("address"),
                 "trainer_protocol": self.tproto if self.mode == "ble" else None,
                 "debug_log": str(self.trace.folder) if self.trace is not None else None,
+                "debug_forced": self.trace_forced,
                 "trainer_control": self.tproto != "cps" if self.mode == "ble" else None,
                 "hr": self.r.hr_src if hr_on else None, "hr_name": (self.hr or {}).get("name"),
                 "hr_connected": self.hr_connected, "hr_waiting": bool(self.r.hr_src) and not hr_on,
@@ -611,11 +623,8 @@ class DeviceHub:
         return cb
 
     def _new_client(self, ble: Any, kind: str, address: str) -> Any:
-        """A Bluetooth client; with the debug log on, every notification and write is written to it."""
+        """A Bluetooth client whose notifications and writes go to the device debug log while it is on."""
         c = ble.BleakClient(address, disconnected_callback=self._lost(kind), timeout=15)
-        tr = self.trace
-        if tr is None:
-            return c
         dev = f"{kind}:{address}"
         notify, write = c.start_notify, c.write_gatt_char
 
@@ -627,12 +636,16 @@ class DeviceHub:
             ch = short(char)
 
             def logged(sender, data):
-                tr.write("IN", dev, ch, data)
+                tr = self.trace
+                if tr is not None:
+                    tr.write("IN", dev, ch, data)
                 return cb(sender, data)
             return await notify(char, logged, *a, **kw)
 
         async def write_gatt_char(char, data, *a, **kw):
-            tr.write("OUT", dev, short(char), data)
+            tr = self.trace
+            if tr is not None:
+                tr.write("OUT", dev, short(char), data)
             return await write(char, data, *a, **kw)
         c.start_notify, c.write_gatt_char = start_notify, write_gatt_char
         return c
@@ -984,10 +997,12 @@ class DeviceHub:
         if not self.ant_enabled:
             raise RuntimeError("ANT+ is disabled (JUSTWATTS_ANT=off)")
         if self._radio is None:
-            tr = self.trace
+            def trace(d: str, b: bytes) -> None:
+                tr = self.trace
+                if tr is not None:
+                    tr.write(d, "ant", "stick", b)
             self._radio = AntRadio(self._on_ant, self._on_ant_state, transport=self._ant_transport, log=self.log,
-                                   clock=self.clock, backoff=self.backoff,
-                                   trace=(lambda d, b: tr.write(d, "ant", "stick", b)) if tr else None)
+                                   clock=self.clock, backoff=self.backoff, trace=trace)
         return self._radio
 
     def _ant_want(self, kind: str) -> None:

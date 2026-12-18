@@ -568,7 +568,7 @@ class Handler(SimpleHTTPRequestHandler):
 SETTINGS_DEFAULTS = {"ftp": 200, "weight": 0, "beeps": True, "autoGarmin": False, "hrZones": None, "hrMax": None,
                      "hrZonesSrc": None, "cadRange": [85, 95], "afterWorkout": "grade0", "ftpSrc": None, "profileImported": False,
                      "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True,
-                     "src": {"power": "auto", "cadence": "auto", "hr": "auto"}}
+                     "src": {"power": "auto", "cadence": "auto", "hr": "auto"}, "debugDevices": False}
 
 
 class AppServer(ThreadingHTTPServer):
@@ -590,11 +590,11 @@ class AppServer(ThreadingHTTPServer):
         self._rides_cache: dict[str, tuple[float, dict]] = {}
         self.settings_lock = threading.Lock()
         self.settings = self._load_settings()
-        trace = DeviceTrace(cfg.debug_dir) if cfg.debug_enabled and hub is None else None
         self.hub = hub or DeviceHub(cfg.data / "devices.json", ble_enabled=cfg.ble_enabled,
-                                    log=(lambda m: None) if quiet else (lambda m: print("devices:", m, flush=True)),
-                                    trace=trace)
+                                    log=(lambda m: None) if quiet else (lambda m: print("devices:", m, flush=True)))
         self.hub.settings = lambda: self.settings  # the rider's source picks (settings `src`)
+        if hub is None or hub.trace is None:
+            self.apply_debug()
         cfg.live_dir  # moves the ride in progress from an older data layout before the engine resumes it
         self.engine = RideEngine(self.hub, cfg.data, self.log_event, lambda: self.settings)
         self.engine.on_finish = self._after_finish
@@ -698,7 +698,7 @@ class AppServer(ThreadingHTTPServer):
                     continue
                 if k == "units" and v not in ("imperial", "metric"):
                     continue
-                if k == "cadOn" and not isinstance(v, bool):
+                if k in ("cadOn", "debugDevices") and not isinstance(v, bool):
                     continue
                 if k == "src":  # which device each reading comes from: auto, or one source per reading
                     if not isinstance(v, dict):
@@ -713,7 +713,21 @@ class AppServer(ThreadingHTTPServer):
             self.settings = new
             atomic_write(self.settings_file, json.dumps(new).encode())
             self.settings_stored = True
+        self.apply_debug()
         return self.settings_payload()
+
+    def apply_debug(self) -> None:
+        """The device debug log: on from the command line (forced), else the Settings switch."""
+        hub = self.hub
+        forced = self.cfg.debug_enabled
+        hub.trace_forced = forced
+        want = forced or bool(self.settings.get("debugDevices"))
+        if want and hub.trace is None:
+            hub.set_trace(DeviceTrace(self.cfg.debug_dir))
+            hub.log("device debug log on")
+        elif not want and hub.trace is not None:
+            hub.log("device debug log off")
+            hub.set_trace(None)
 
     def athlete(self) -> dict:
         s, z = self.settings, H.active_hr_zones(self.settings)
@@ -853,6 +867,8 @@ def serve(cfg: Config | None = None) -> None:
     print(f"  garmin: {'on' if srv.garmin_enabled else 'off'}   bluetooth: {'on' if srv.hub.ble_enabled else 'off'}")
     if srv.hub.trace is not None:
         print(f"  debug:  every device byte -> {srv.hub.trace.folder} (stays on this computer)")
+    else:
+        print("  debug:  off (Settings > Sensors, or --debug-devices)")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

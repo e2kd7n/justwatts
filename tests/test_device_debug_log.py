@@ -147,3 +147,63 @@ def test_serve_flag(monkeypatch, tmp_path):
     monkeypatch.setattr("justwatts.server.serve", lambda cfg: seen.setdefault("cfg", cfg))
     cli.main(["serve", "--data", str(tmp_path), "--no-garmin", "--no-ble", "--debug-devices"])
     assert seen["cfg"].debug_enabled and seen["cfg"].debug_dir == tmp_path / "debug"
+
+
+def _server(tmp_path, **cfg_kw):
+    ble = FakeBle()
+    port = free_port()
+    cfg = Config(port=port, data=tmp_path / "data", garmin_tokens=tmp_path / "gt", **cfg_kw)
+    hub = DeviceHub(cfg.data / "devices.json", ble_enabled=True, ble=ble, ant_enabled=False, backoff=0.01)
+    server = make_server(cfg, quiet=True, ticker=False, devices=True, hub=hub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    page = {"Origin": f"http://127.0.0.1:{port}", "X-HW": "1"}
+    return server, hub, ble, lambda m, p, b=None: request(port, m, p, b, headers=page)
+
+
+def test_settings_switch_turns_it_on_and_off(tmp_path):
+    server, hub, ble, req = _server(tmp_path, debug_devices=None)
+    try:
+        assert hub.trace is None and req("GET", "/api/state")[1]["state"]["devices"]["debug_log"] is None
+        st, j = req("POST", "/api/settings", {"debugDevices": True})
+        assert j["settings"]["debugDevices"] is True and hub.trace is not None
+        d = req("GET", "/api/state")[1]["state"]["devices"]
+        assert d["debug_log"] == str(server.cfg.debug_dir) and d["debug_forced"] is False
+        # devices connected before or after the switch are both logged (the client checks at each message)
+        ble.advertise("AA", "Hub", [ftms.FTMS_SERVICE])
+        req("POST", "/api/devices", {"action": "connect", "kind": "trainer", "address": "AA"})
+        until(lambda: hub.mode == "ble", "connected")
+        c = [c for c in ble.clients if c.is_connected][-1]
+        c.notify[ftms.INDOOR_BIKE_DATA](None, bytearray(b"\x44\x00\x11\x22\x33\x00\x44\x00"))
+        assert "IN  trainer:AA 2ad2 4400112233004400" in lines(server.cfg.debug_dir)
+        assert req("POST", "/api/settings", {"debugDevices": "yes"})[1]["settings"]["debugDevices"] is True  # not a bool
+        req("POST", "/api/settings", {"debugDevices": False})
+        assert hub.trace is None
+        before = lines(server.cfg.debug_dir)
+        c.notify[ftms.INDOOR_BIKE_DATA](None, bytearray(b"\x44\x00\x99\x99\x33\x00\x44\x00"))
+        assert lines(server.cfg.debug_dir) == before and "device debug log off" in before
+        # a restart keeps the choice
+        req("POST", "/api/settings", {"debugDevices": True})
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.stop()
+    server2, hub2, _b, _r = _server(tmp_path, debug_devices=None)
+    try:
+        assert hub2.trace is not None
+    finally:
+        server2.shutdown()
+        server2.server_close()
+        hub2.stop()
+
+
+def test_command_line_flag_cannot_be_switched_off_from_the_page(tmp_path):
+    server, hub, ble, req = _server(tmp_path, debug_devices=True)
+    try:
+        assert hub.trace is not None and hub.trace_forced
+        req("POST", "/api/settings", {"debugDevices": False})
+        assert hub.trace is not None
+        assert req("GET", "/api/state")[1]["state"]["devices"]["debug_forced"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.stop()

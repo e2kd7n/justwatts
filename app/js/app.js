@@ -415,7 +415,8 @@ function setStatus() {
   const d = S?.devices || {}, mode = d.trainer || 'none';
   $('#tDot').className = 'dot ' + ({ ble: 'on', wait: 'wait', sim: 'sim' }[mode] || '');
   $('#tTxt').textContent = { none: 'Trainer off', wait: 'Connecting…', ble: (d.trainer_name || 'Trainer') + (d.trainer_control === false ? ' (power only)' : ''), sim: 'Simulated' }[mode] || 'Trainer off';
-  $('#tTxt').title = d.trainer_control === false ? 'This trainer has no FTMS or Wahoo control: it reports power, but ERG, grade and level do nothing' : d.trainer_protocol === 'wahoo' ? 'Wahoo trainer control (no FTMS)' : '';
+  $('#tTxt').title = mode !== 'ble' ? '' : d.trainer_control === false ? 'This trainer has no FTMS, Wahoo or Tacx control: it reports power, but ERG, grade and level do nothing'
+    : { ftms: 'Controlled over FTMS', wahoo: 'Controlled with Wahoo\'s own protocol (no FTMS)', fec: 'Controlled with Tacx FE-C over Bluetooth (no FTMS)' }[d.trainer_protocol] || '';
   const again = d.reconnect?.trainer;  // web: after a reload the browser needs one click to reconnect
   $('#btnTrainer').textContent = mode === 'ble' || mode === 'wait' ? 'Disconnect' : again ? 'Reconnect' : 'Connect';
   $('#btnTrainer').title = again ? `Reconnect ${d.trainer_name || 'trainer'}` : '';
@@ -466,15 +467,25 @@ function renderSensors(d) {
     if (calSeen !== null || Date.now() / 1000 - c.at < 30) toast(c.state === 'done' ? `Power meter calibrated (offset ${c.offset})` : 'Calibration failed. Keep the cranks still and try again.');
     calSeen = c.at;
   } else if (calSeen === null && c) calSeen = c.at;
+  // device debug log: a local file; on from the command line, the page cannot turn it off
+  const dbg = d.debug_log, forced = !!d.debug_forced, dsel = $('#dbgOn');
+  if (document.activeElement !== dsel) dsel.value = dbg ? '1' : '0';
+  dsel.disabled = forced;
+  $('#dbgTxt').textContent = forced ? `On (started with --debug-devices). Saving to ${dbg}. Never uploaded.`
+    : dbg ? `On. Saving every device message to ${dbg}. Never uploaded; turn it off when you are done.`
+      : 'Every message to and from your devices, saved to a file on this computer. It is never uploaded.';
+  $('#dbgOpen').style.display = dbg && window.JustWattsLocal?.openDebugFolder ? '' : 'none';
 }
 for (const [f, id] of [['power', '#srcPower'], ['cadence', '#srcCadence'], ['hr', '#srcHr']]) {
   $(id).onchange = e => { settings.src = { power: 'auto', cadence: 'auto', hr: 'auto', ...settings.src, [f]: e.target.value }; saveSettings(['src']); };
 }
+$('#dbgOn').onchange = e => { settings.debugDevices = e.target.value === '1'; saveSettings(['debugDevices']); };
+$('#dbgOpen').onclick = e => { e.preventDefault(); window.JustWattsLocal?.openDebugFolder?.(); };
 $('#btnCal').onclick = () => apiJson('/api/devices', { action: 'calibrate', kind: 'power' })
   .then(() => toast('Calibrating. Keep the cranks still.')).catch(e => toast(e.message));
 let devKind = 'trainer';
 function openDevices(kind) {
-  devKind = kind; $('#devTitle').textContent = { trainer: 'Trainer (FTMS)', shifter: 'Zwift Ride (left shifter)', power: 'Power meter (Bluetooth or ANT+)' }[kind] || 'Heart rate strap (Bluetooth or ANT+)';
+  devKind = kind; $('#devTitle').textContent = { trainer: WEB ? 'Trainer (FTMS)' : 'Trainer (FTMS, Wahoo KICKR or Tacx)', shifter: 'Zwift Ride (left shifter)', power: 'Power meter (Bluetooth or ANT+)' }[kind] || 'Heart rate strap (Bluetooth or ANT+)';
   $('#devList').innerHTML = ''; $('#devModal').classList.add('on'); scanDevices();
 }
 async function scanDevices() {
