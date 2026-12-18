@@ -410,7 +410,7 @@ async function poll() {  // fallback when EventSource is unavailable
 }
 
 /* ---------- devices (owned by the server) ---------- */
-const SENS_PILL = { trainer: '#tTxt', hr: '#hTxt', power: '#pmTxt' };  // the sensor options panel (below)
+const SENS_PILL = { trainer: '#tTxt', hr: '#hTxt', power: '#pmTxt', fan: '#fTxt' };  // the sensor options panel (below)
 const SENS_SEL = { power: '#srcPower', cadence: '#srcCadence', hr: '#srcHr' };
 let sensKind = null;
 let simW = 200;  // the simulated trainer's power until the server reports one
@@ -443,7 +443,7 @@ function batAdvice(b) {
 function warnBatteries(d) {
   for (const [k, b] of Object.entries(d.battery || {})) {
     if (b.status !== 'low' && b.status !== 'critical') continue;
-    const name = { trainer: d.trainer_name, hr: d.hr_name, power: d.power_name }[k] || k, key = k + ':' + name + ':' + b.status;
+    const name = { trainer: d.trainer_name, hr: d.hr_name, power: d.power_name, fan: d.fan_name }[k] || k, key = k + ':' + name + ':' + b.status;
     if (batWarned.has(key)) continue;
     batWarned.add(key);
     toast(name + ': battery ' + b.status + '. ' + batAdvice(b));
@@ -474,12 +474,13 @@ function setStatus() {
   if (d.hr_transport === 'ant') $('#hTxt').title = `${d.hr_name || 'Strap'} (ANT+)` + (d.ant?.error ? `. ${d.ant.error}` : '');
   renderDevRows(d, mode, ps, zs, gear);
   renderSensors(d);
-  if (!WEB) for (const [k, on] of [['trainer', mode === 'ble' || mode === 'wait'], ['hr', !!d.hr_name], ['power', !!ps]]) { $(SENS_PILL[k]).classList.toggle('opens', on); if (on && !$(SENS_PILL[k]).title) $(SENS_PILL[k]).title = 'Options: what this device sends and where each reading is recorded from'; }
+  if (!WEB) for (const [k, on] of [['trainer', mode === 'ble' || mode === 'wait'], ['hr', !!d.hr_name], ['power', !!ps], ['fan', !!d.fan_name]]) { $(SENS_PILL[k]).classList.toggle('opens', on); if (on && !$(SENS_PILL[k]).title) $(SENS_PILL[k]).title = 'Options: what this device sends and where each reading is recorded from'; }
   if (sensKind) renderSensor(d);
 }
 // Device rows (sidebar): the same three parts for every device: name; connection method and state; a symbol for each
 // kind of data it gives (accent: that reading is recorded from this device). Hover a symbol for its live value.
 const DEV_ICON = {
+  fan: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4C9 5 10 3 12.5 3.5s1.8 3.4-1 5.3M11.4 10.8c3.4 1 4.6 2.9 3 4.8s-3.9.3-4.3-3M8.4 10.5c-2.5 2.6-4.8 2.6-5.3.2s2.1-3.4 4.8-1.8"/>',
   control: '<path d="M4 6h7M14 6h2M4 14h2M9 14h7"/><circle cx="12.5" cy="6" r="1.6"/><circle cx="7.5" cy="14" r="1.6"/>',
   power: '<path d="M11 2.5L4.5 11h5l-1 6.5L15 9h-5z"/>',
   cadence: '<path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9"/><path d="M14.5 3v3.5H11"/>',
@@ -487,8 +488,8 @@ const DEV_ICON = {
   hr: '<path d="M10 16s-6-3.6-6-8a3.2 3.2 0 0 1 6-1.6A3.2 3.2 0 0 1 16 8c0 4.4-6 8-6 8z"/>',
   gears: '<circle cx="10" cy="10" r="2.6"/><path d="M10 3v2M10 15v2M3 10h2M15 10h2M5 5l1.4 1.4M13.6 13.6L15 15M5 15l1.4-1.4M13.6 6.4L15 5"/>',
 };
-const DEV_WORD = { control: 'Trainer control', power: 'Power', cadence: 'Cadence', speed: 'Speed', hr: 'Heart rate', gears: 'Gears' };
-const DEV_UNIT = { power: ' W', cadence: ' rpm', speed: ' km/h', hr: ' bpm' };
+const DEV_WORD = { control: 'Trainer control', power: 'Power', cadence: 'Cadence', speed: 'Speed', hr: 'Heart rate', gears: 'Gears', fan: 'Fan speed' };
+const DEV_UNIT = { power: ' W', cadence: ' rpm', speed: ' km/h', hr: ' bpm', fan: ' %' };
 const TP_ICON = {
   ble: '<path d="M6.5 6.5l7 7-3.5 3.5v-14l3.5 3.5-7 7"/>',
   ant: '<text x="10" y="13.4" text-anchor="middle" textLength="19.5" lengthAdjust="spacingAndGlyphs">ANT+</text>',  // the wordmark alone: a box round it read as a battery
@@ -537,6 +538,13 @@ function renderDevRows(d, mode, ps, zs, gear) {
   devIcon('#zDot', 'ble', { connected: 'on', connecting: 'wait', locked: 'bad' }[zs] || '', 'Bluetooth: ' + ({ connected: 'connected', connecting: 'connecting', locked: 'locked' }[zs] || 'not connected'));
   devMeta('#zMeta', '', { connected: '', connecting: 'Connecting…', locked: 'Locked' }[zs] ?? 'Not connected',
     zs === 'connected' || gear !== 12 ? [['gears', gear, false]] : []);
+  // fan (local server): Wahoo KICKR Headwind
+  if (WEB) return;
+  const fs = d.fan_name ? d.fan_state || 'connecting' : null, fsp = d.fan?.speed ?? d.fan?.want;
+  $('#fTxt').textContent = d.fan_name || 'Fan';
+  $('#btnFan').textContent = fs ? 'Options' : 'Connect';
+  devIcon('#fDot', 'ble', { connected: 'on', connecting: 'wait' }[fs] || '', 'Bluetooth: ' + ({ connected: 'connected', connecting: 'connecting' }[fs] || 'not connected'));
+  devMeta('#fMeta', '', { connected: '', connecting: 'Connecting…' }[fs] ?? 'Not connected', fs === 'connected' ? [['fan', fsp ?? null, false]] : []);
 }
 // Settings > Sensors: every connected source with what it sends now, the reading in use marked
 const SRC_FIELDS = [['power', 'Power', 'W'], ['cadence', 'Cadence', 'rpm'], ['hr', 'HR', 'bpm']];
@@ -581,7 +589,7 @@ $('#btnCal').onclick = () => apiJson('/api/devices', { action: 'calibrate', kind
   .then(() => toast('Calibrating. Keep the cranks still.')).catch(e => toast(e.message));
 let devKind = 'trainer';
 function openDevices(kind) {
-  devKind = kind; $('#devTitle').textContent = { trainer: WEB ? 'Trainer (FTMS)' : 'Trainer (FTMS, Wahoo KICKR or Tacx)', shifter: 'Zwift Ride (left shifter)', power: 'Power meter (Bluetooth or ANT+)' }[kind] || 'Heart rate strap (Bluetooth or ANT+)';
+  devKind = kind; $('#devTitle').textContent = { trainer: WEB ? 'Trainer (FTMS)' : 'Trainer (FTMS, Wahoo KICKR or Tacx)', shifter: 'Zwift Ride (left shifter)', power: 'Power meter (Bluetooth or ANT+)', fan: 'Fan (Wahoo KICKR Headwind)' }[kind] || 'Heart rate strap (Bluetooth or ANT+)';
   $('#devList').innerHTML = ''; $('#devModal').classList.add('on'); scanDevices();
 }
 async function scanDevices() {
@@ -606,14 +614,42 @@ $('#devScan').onclick = scanDevices;
 $('#devClose').onclick = () => $('#devModal').classList.remove('on');
 /* One sensor's options (local server): what it sends now, which device each reading is recorded from,
    calibrate (ANT+ power meter), change device, disconnect. Opened by the device's Options button or its name. */
-function sensName(d, k) { return k === 'trainer' ? d.trainer_name || 'Trainer' : k === 'hr' ? d.hr_name || 'Heart rate strap' : d.power_name || 'Power meter'; }
+function sensName(d, k) { return k === 'trainer' ? d.trainer_name || 'Trainer' : k === 'hr' ? d.hr_name || 'Heart rate strap' : k === 'fan' ? d.fan_name || 'Fan' : d.power_name || 'Power meter'; }
 function setSource(f, v) { settings.src = { power: 'auto', cadence: 'auto', hr: 'auto', ...settings.src, [f]: v }; saveSettings(['src']); }
 function openSensor(kind) {
   sensKind = kind; renderSensor(S?.devices || {});
   $('#sensModal').classList.add('on'); setTimeout(() => $('#sensDone').focus?.(), 0);
 }
 function closeSensor() { sensKind = null; $('#sensModal').classList.remove('on'); }
+const FAN_MODES = [['hr', 'Follow heart rate'], ['power', 'Follow power'], ['speed', 'Follow speed'], ['manual', 'Fixed level'], ['off', 'Off']];
+function renderFan(d) {
+  $('#sensTitle').textContent = sensName(d, 'fan');
+  $('#sensSub').textContent = 'Bluetooth · ' + (d.fan_state === 'connected' ? 'Connected' : 'Connecting…') + ' · Wahoo Headwind';
+  if (/^sens-/.test(document.activeElement?.id || '')) return;
+  const m = settings.fanMode || 'hr', hr = settings.fanHr || [100, 165], f = d.fan || {};
+  const now = f.speed != null ? f.speed + ' %' + (f.mode ? ' (' + f.mode + ' mode)' : '') : f.want != null ? f.want + ' % asked' : '–';
+  const row = (label, help, ctl) => '<div class="srow"><span class="sl">' + label + (help ? '<small>' + esc(help) + '</small>' : '') + '</span><span class="sc">' + ctl + '</span></div>';
+  const num = (id, v, lo, hi, lab) => '<input id="' + id + '" type="number" min="' + lo + '" max="' + hi + '" value="' + esc(String(v)) + '" aria-label="' + esc(lab) + '">';
+  $('#sensBody').innerHTML = row('Now', '', '<span>' + esc(now) + '</span>')
+    + row('<label for="sens-fanmode">Speed</label>', 'Following modes run while you ride: stopped is off, a pause holds.',
+      '<select id="sens-fanmode">' + FAN_MODES.map(([v, t]) => '<option value="' + v + '"' + (v === m ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>')
+    + (m === 'manual' ? row('Level', '', num('sens-fanlevel', settings.fanLevel ?? 50, 0, 100, 'Level (%)') + '<span class="unit">%</span>') : '')
+    + (m === 'hr' ? row('Heart rate range', 'From the lowest speed at the first, full speed at the second', num('sens-fanlo', hr[0], 40, 229, 'Low (bpm)') + '<span class="unit">to</span>' + num('sens-fanhi', hr[1], 41, 230, 'High (bpm)') + '<span class="unit">bpm</span>') : '')
+    + (m === 'power' ? row('Power range', '', '<span>' + esc('50 % to 110 % of FTP (' + Math.round((settings.ftp || 200) * 0.5) + ' to ' + Math.round((settings.ftp || 200) * 1.1) + ' W)') + '</span>') : '')
+    + (m === 'speed' ? row('Speed range', '', '<span>15 to 45 km/h</span>') : '')
+    + (['hr', 'power', 'speed'].includes(m) ? row('Lowest speed', 'While riding', num('sens-fanmin', settings.fanMin ?? 20, 0, 100, 'Lowest speed (%)') + '<span class="unit">%</span>') : '')
+    + '<div class="hint">Wahoo hasn\'t published the Headwind\'s Bluetooth commands; these follow community notes and are untested on your fan\'s firmware.</div>';
+  const save = (keys, v) => { Object.assign(settings, v); saveSettings(keys); };
+  $('#sens-fanmode').onchange = e => { save(['fanMode'], { fanMode: e.target.value }); $('#sens-fanmode').blur?.(); renderFan(S.devices || d); };
+  if ($('#sens-fanlevel')) $('#sens-fanlevel').onchange = e => save(['fanLevel'], { fanLevel: Math.max(0, Math.min(100, +e.target.value || 0)) });
+  if ($('#sens-fanmin')) $('#sens-fanmin').onchange = e => save(['fanMin'], { fanMin: Math.max(0, Math.min(100, +e.target.value || 0)) });
+  if ($('#sens-fanlo')) $('#sens-fanlo').onchange = $('#sens-fanhi').onchange = () => {
+    const lo = Math.max(40, Math.min(229, +$('#sens-fanlo').value || 100)), hi = Math.max(lo + 1, Math.min(230, +$('#sens-fanhi').value || 165));
+    save(['fanHr'], { fanHr: [lo, hi] });
+  };
+}
 function renderSensor(d) {
+  if (sensKind === 'fan') return renderFan(d);
   const k = sensKind, src = d.sources || {}, list = src.list || [], used = src.used || {}, pick = src.pick || {};
   const me = list.find(x => x.id === k), vals = me?.values || {};
   const transport = k === 'trainer' ? 'Bluetooth' : (k === 'hr' ? d.hr_transport : d.power_transport) === 'ant' ? 'ANT+' : 'Bluetooth';
@@ -681,6 +717,7 @@ $('#btnShift').onclick = () => {
   else if (WEB) apiJson('/api/devices', { action: 'choose', kind: 'shifter' }).catch(e => { if (!/cancel/i.test(e.message)) toast(e.message); });
   else openDevices('shifter');
 };
+$('#btnFan').onclick = () => { if (S?.devices?.fan_name) openSensor('fan'); else openDevices('fan'); };
 $('#btnPM').onclick = () => {
   if (S?.devices?.power_name) openSensor('power');
   else openDevices('power');

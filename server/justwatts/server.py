@@ -408,8 +408,8 @@ class Handler(SimpleHTTPRequestHandler):
     def devices(self, body: dict):
         hub = self.server.hub
         action, kind = body.get("action"), body.get("kind", "trainer")
-        if kind not in ("trainer", "hr", "shifter", "power"):
-            return self.send_json(400, {"error": "kind must be trainer, hr, shifter or power"})
+        if kind not in ("trainer", "hr", "shifter", "power", "fan"):
+            return self.send_json(400, {"error": "kind must be trainer, hr, shifter, power or fan"})
         try:
             if action == "scan":
                 found = hub.scan(kind, float(body.get("timeout", 5)))
@@ -573,7 +573,8 @@ SETTINGS_DEFAULTS = {"ftp": 200, "weight": 0, "beeps": True, "autoGarmin": False
                      "hrZonesSrc": None, "cadRange": [85, 95], "afterWorkout": "grade0", "ftpSrc": None, "profileImported": False,
                      "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True,
                      "src": {"power": "auto", "cadence": "auto", "hr": "auto"}, "debugDevices": False,
-                     "ergRelease": True, "ergReleaseRpm": 55, "ergResumeRpm": 70, "ergLead": "auto"}
+                     "ergRelease": True, "ergReleaseRpm": 55, "ergResumeRpm": 70, "ergLead": "auto",
+                     "fanMode": "hr", "fanLevel": 50, "fanHr": [100, 165], "fanMin": 20}
 
 
 class AppServer(ThreadingHTTPServer):
@@ -711,6 +712,22 @@ class AppServer(ThreadingHTTPServer):
                     except (TypeError, ValueError):
                         continue
                     if not 30 <= v <= 110:
+                        continue
+                if k == "fanMode" and v not in ("off", "manual", "hr", "power", "speed"):
+                    continue
+                if k in ("fanLevel", "fanMin"):
+                    try:
+                        v = int(v)
+                    except (TypeError, ValueError):
+                        continue
+                    if not 0 <= v <= 100:
+                        continue
+                if k == "fanHr":
+                    try:
+                        v = [int(v[0]), int(v[1])]
+                    except (TypeError, ValueError, IndexError, KeyError):
+                        continue
+                    if not 40 <= v[0] < v[1] <= 230:
                         continue
                 if k == "ergLead" and v != "auto":
                     try:

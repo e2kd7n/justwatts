@@ -308,6 +308,48 @@ class RideEngine:
             return wm
         return "k" if self.cur_target() is not None else "g"
 
+    # ---------- fan ----------
+    def fan_speed(self) -> int | None:
+        """The fan's speed (%) by Settings: off, a fixed level, or following heart rate, power (% of FTP) or
+        speed, from the minimum up to 100 %. Following modes run only while riding: stopped is off; a pause holds.
+        None: leave the fan as it is."""
+        s = self.settings() or {}
+        mode = s.get("fanMode", "hr")
+        r, d = self.ride, self.hub.r
+        if mode == "off":
+            return 0
+        if mode == "manual":
+            return int(s.get("fanLevel", 50))
+        if not r or not r.started:
+            return 0
+        if r.paused:
+            return None
+        lo_pct = int(s.get("fanMin", 20))
+        if mode == "hr":
+            hr = self._hr_now()
+            if not hr:
+                return None
+            a, b = (s.get("fanHr") or [100, 165])[:2]
+            x = (hr - a) / max(1, b - a)
+        elif mode == "power":
+            ftp = int(s.get("ftp") or r.ftp or 200)
+            x = ((_mean(self.p_hist) or 0) / ftp - 0.5) / 0.6  # 50 % of FTP: minimum; 110 %: full
+        else:
+            x = (d.speed - 15) / 30  # 15 km/h: minimum; 45: full
+        return round(lo_pct + (100 - lo_pct) * max(0.0, min(1.0, x)))
+
+    def _fan_tick(self) -> None:
+        if not getattr(self.hub, "_wanted", {}).get("fan") or not hasattr(self.hub, "fan_set"):
+            return
+        v, now = self.fan_speed(), self.clock()
+        last, at = getattr(self, "_fan_last", None), getattr(self, "_fan_at", -1e9)
+        if v is None or v == last:
+            return
+        if last is not None and abs(v - last) < 5 and v != 0 and now - at < 10:
+            return  # small steps at most every 10 s: the fan's motor hums at every change
+        self._fan_last, self._fan_at = v, now
+        self.hub.fan_set(v)
+
     # ---------- ERG guard ----------
     ERG_LIGHT = 3.0  # resistance level (of 25) while ERG has let go or the ride is paused
     RAMP_S = 3.0  # easing back in to the target (skipped when the rider is already there)
@@ -995,6 +1037,7 @@ class RideEngine:
                 if h.mode == "ble":
                     self._erg_guard(dt)
                 self.apply_target()
+            self._fan_tick()
             self._bump()
 
     def shift(self, body: dict):

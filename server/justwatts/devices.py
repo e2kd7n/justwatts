@@ -45,7 +45,7 @@ class ShifterLocked(Exception):
 
 SHIFTER_LOCKED = ("Zwift Ride locked. Open the Zwift app (free login), pair the Ride there, close Zwift, "
                   "then it connects here for about 24 hours.")
-KINDS = ("trainer", "hr", "shifter", "power")
+KINDS = ("trainer", "hr", "shifter", "power", "fan")
 
 
 class Readings:
@@ -97,6 +97,12 @@ class DeviceHub:
         self.hr_state: str | None = None  # connecting | waiting_heartbeat | connected
         self.shifter: dict | None = None  # Zwift Ride (left controller)
         self.shifter_state: str | None = None  # connecting | connected | locked
+        self.fan: dict | None = None  # Wahoo KICKR Headwind
+        self.fan_state: str | None = None
+        self.fan_info: dict = {}  # what the fan last reported: {"speed": %, "mode"}
+        self._fan_want: int | None = None  # wanted speed %, 0 = off; set by the ride engine or by hand
+        self._fan_sent: int | None = None
+        self._fclient = None
         self.power: dict | None = None  # power meter {address, name, transport?}
         self.power_state: str | None = None  # connecting | connected
         self.ant_enabled = ant_enabled_by_env() if ant_enabled is None else ant_enabled
@@ -124,7 +130,7 @@ class DeviceHub:
         self._hclient = None
         self._sclient = None
         self._pclient = None
-        self._wanted = {"trainer": False, "hr": False, "shifter": False, "power": False}
+        self._wanted = {"trainer": False, "hr": False, "shifter": False, "power": False, "fan": False}
         self._tasks: dict[str, asyncio.Task] = {}
         self._started = False
         self._dormant: dict[str, dict] = {}  # remembered devices whose radio is off: kept in devices.json, not used
@@ -191,7 +197,7 @@ class DeviceHub:
                 for t in list(self._tasks.values()):
                     t.cancel()
                 self._tasks.clear()
-                for c in (self._tclient, self._hclient, self._sclient, self._pclient):
+                for c in (self._tclient, self._hclient, self._sclient, self._pclient, self._fclient):
                     try:
                         if c is not None:
                             await c.disconnect()
@@ -245,6 +251,9 @@ class DeviceHub:
                 "hr_transport": self._transport(self.hr) if self._wanted["hr"] else None,
                 "shifter_name": (self.shifter or {}).get("name") if self._wanted["shifter"] else None,
                 "shifter_state": self.shifter_state if self._wanted["shifter"] else None,
+                "fan_name": (self.fan or {}).get("name") if self._wanted["fan"] else None,
+                "fan_state": self.fan_state if self._wanted["fan"] else None,
+                "fan": {**self.fan_info, "want": self._fan_want} if self._wanted["fan"] else None,
                 "power_name": (self.power or {}).get("name") if self._wanted["power"] else None,
                 "power_state": self.power_state if self._wanted["power"] else None,
                 "power_transport": self._transport(self.power) if self._wanted["power"] else None,
@@ -339,7 +348,8 @@ class DeviceHub:
         return out
 
     def _scan_ble(self, kind: str, timeout: float) -> list[dict]:
-        svc = {"trainer": ftms.FTMS_SERVICE, "hr": ftms.HR_SERVICE, "power": ftms.CPS_SERVICE}.get(kind)
+        svc = {"trainer": ftms.FTMS_SERVICE, "hr": ftms.HR_SERVICE, "power": ftms.CPS_SERVICE,
+               "fan": ftms.HEADWIND_SERVICE}.get(kind)
         ble = self.ble_module()
 
         def is_left_ride(adv, uuids) -> bool:
@@ -365,6 +375,10 @@ class DeviceHub:
                         continue
                 elif kind == "trainer":
                     note = "FTMS"
+                elif kind == "fan" and svc not in uuids:
+                    if not name.upper().startswith(("HEADWIND", "KICKR HEADWIND")):
+                        continue  # the Headwind may advertise by name only
+                    note = "Headwind"
                 if (is_left_ride(adv, uuids) if kind == "shifter" else (svc in uuids or note)):
                     d = {"address": dev.address, "name": name or dev.address,
                          "rssi": getattr(adv, "rssi", None)}
@@ -467,6 +481,10 @@ class DeviceHub:
             self._pclient = None
             self.power_state = None
             self.calibration = None
+        elif kind == "fan":
+            self._fclient = None
+            self.fan_state = None
+            self.fan_info, self._fan_sent = {}, None
         else:
             self._hclient = None
             self.hr_connected = False
@@ -613,6 +631,8 @@ class DeviceHub:
             self.hr_connected = state == "connected"
         elif kind == "power":
             self.power_state = state
+        elif kind == "fan":
+            self.fan_state = state
         else:
             self.shifter_state = state
 
@@ -664,10 +684,12 @@ class DeviceHub:
             self.shift_net += steps
 
     def _client(self, kind: str):
-        return {"trainer": self._tclient, "hr": self._hclient, "shifter": self._sclient, "power": self._pclient}[kind]
+        return {"trainer": self._tclient, "hr": self._hclient, "shifter": self._sclient, "power": self._pclient,
+                "fan": self._fclient}[kind]
 
     def _set_client(self, kind: str, c) -> None:
-        setattr(self, {"trainer": "_tclient", "hr": "_hclient", "shifter": "_sclient", "power": "_pclient"}[kind], c)
+        setattr(self, {"trainer": "_tclient", "hr": "_hclient", "shifter": "_sclient", "power": "_pclient",
+                       "fan": "_fclient"}[kind], c)
 
     # ---------- BLE internals (run on the BLE loop) ----------
     def _spawn(self, kind: str) -> None:
@@ -696,7 +718,7 @@ class DeviceHub:
                 continue
             try:
                 await {"trainer": self._connect_trainer, "hr": self._connect_hr, "shifter": self._connect_shifter,
-                       "power": self._connect_power}[kind]()
+                       "power": self._connect_power, "fan": self._connect_fan}[kind]()
                 tries = 0
                 self.error = None
             except asyncio.CancelledError:
@@ -721,6 +743,8 @@ class DeviceHub:
                     self.shifter_state = "connecting"
                 if kind == "power":
                     self.power_state = "connecting"
+                if kind == "fan":
+                    self.fan_state = "connecting"
                 delay = min(10.0, 0.5 * 2 ** min(tries, 5)) * (0.75 + 0.5 * random.random())
                 await asyncio.sleep(delay * self.backoff)
 
@@ -755,6 +779,10 @@ class DeviceHub:
             elif kind == "power":
                 if self._wanted["power"]:
                     self.power_state = "connecting"
+            elif kind == "fan":
+                self._fan_sent = None
+                if self._wanted["fan"]:
+                    self.fan_state = "connecting"
             else:
                 self.hr_connected = False
                 if self._wanted["hr"]:
@@ -1112,6 +1140,49 @@ class DeviceHub:
         await c.write_gatt_char(ftms.ZWIFT_SYNC_RX, ftms.RIDE_ON, response=False)
         self.shifter_state = "connected"
         self.log(f"shifters connected: {self.shifter.get('name')}")
+
+    async def _connect_fan(self) -> None:
+        """Wahoo KICKR Headwind: manual mode (the app sets the speed), and its state reports."""
+        ble = self.ble_module()
+        await self._teardown("fan")
+        c = self._new_client(ble, "fan", self.fan["address"])
+        self._fclient = c
+        await c.connect()
+
+        def on_state(_s, data):
+            if c is self._fclient:
+                d = ftms.parse_headwind(bytes(data))
+                if d:
+                    self.fan_info = d
+        try:
+            await c.start_notify(ftms.HEADWIND_CTRL, on_state)
+        except Exception:  # noqa: BLE001 - control works without the reports
+            pass
+        self._fan_sent = None
+        self.fan_state = "connected"
+        self.log(f"fan connected: {self.fan.get('name')}")
+        await self._fan_pump()
+
+    def fan_set(self, pct: float | None) -> None:
+        """Wanted fan speed in % (0 = off); None leaves the fan as it is."""
+        self._fan_want = None if pct is None else max(0, min(100, int(round(pct))))
+        if self._loop and self._wanted["fan"]:
+            self._loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._fan_pump()))
+
+    async def _fan_pump(self) -> None:
+        c, want = self._fclient, self._fan_want
+        if c is None or not c.is_connected or want is None or want == self._fan_sent:
+            return
+        try:
+            if want == 0:
+                frames = [ftms.HEADWIND_OFF]
+            else:  # manual mode first (after a connect, or coming from off), then the speed
+                frames = ([ftms.HEADWIND_MANUAL] if not self._fan_sent else []) + [ftms.headwind_speed(want)]
+            for f in frames:
+                await asyncio.wait_for(c.write_gatt_char(ftms.HEADWIND_CTRL, f, response=True), 5)
+            self._fan_sent = want
+        except Exception as e:  # noqa: BLE001
+            self.log(f"fan write failed: {e}")
 
     async def _connect_power(self) -> None:
         """Bluetooth power meter (Cycling Power service): power, and cadence from the crank revolutions."""

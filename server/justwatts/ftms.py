@@ -388,6 +388,28 @@ def parse_fec_page(page: bytes) -> dict:
     return out
 
 
+# ---------- Wahoo KICKR Headwind (fan) ----------
+# Not published by Wahoo; as reverse-engineered by kuboschek/watt-a-breeze and amasolov/wahoo-headwind-ble
+# (the latter from Wahoo's app, firmware 2.0.43): mode 04 MM (01 off, 04 manual), speed 02 NN (0..100 %),
+# state notifications FD 01 <speed %> <mode>.
+HEADWIND_SERVICE = "a026ee0c-0a7d-4ab3-97fa-f1500f9feb8b"
+HEADWIND_CTRL = "a026e038-0a7d-4ab3-97fa-f1500f9feb8b"
+HEADWIND_MANUAL = bytes([0x04, 0x04, 0x00, 0x00])
+HEADWIND_OFF = bytes([0x04, 0x01, 0x00, 0x00])
+HEADWIND_MODES = {1: "off", 2: "heart rate", 3: "speed", 4: "manual", 5: "standby", 8: "power"}
+
+
+def headwind_speed(pct: float) -> bytes:
+    return bytes([0x02, max(0, min(100, int(round(pct)))), 0x00, 0x00])
+
+
+def parse_headwind(v: bytes) -> dict:
+    """FD 01 <speed> <mode>: the fan's own state report."""
+    if len(v) >= 4 and v[0] == 0xFD and v[1] == 0x01:
+        return {"speed": v[2], "mode": HEADWIND_MODES.get(v[3], str(v[3]))}
+    return {}
+
+
 # ---------- spin-down calibration ----------
 FM_STATUS = uuid16(0x2ADA)  # Fitness Machine Status: spin-down progress comes here
 OP_SPIN_DOWN = 0x13
