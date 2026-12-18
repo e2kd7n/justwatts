@@ -410,6 +410,9 @@ async function poll() {  // fallback when EventSource is unavailable
 }
 
 /* ---------- devices (owned by the server) ---------- */
+const SENS_PILL = { trainer: '#tTxt', hr: '#hTxt', power: '#pmTxt' };  // the sensor options panel (below)
+const SENS_SEL = { power: '#srcPower', cadence: '#srcCadence', hr: '#srcHr' };
+let sensKind = null;
 let simW = 200;  // the simulated trainer's power until the server reports one
 function setStatus() {
   const d = S?.devices || {}, mode = d.trainer || 'none';
@@ -418,7 +421,7 @@ function setStatus() {
   $('#tTxt').title = mode !== 'ble' ? '' : d.trainer_control === false ? 'This trainer has no FTMS, Wahoo or Tacx control: it reports power, but ERG, grade and level do nothing'
     : { ftms: 'Controlled over FTMS', wahoo: 'Controlled with Wahoo\'s own protocol (no FTMS)', fec: 'Controlled with Tacx FE-C over Bluetooth (no FTMS)' }[d.trainer_protocol] || '';
   const again = d.reconnect?.trainer;  // web: after a reload the browser needs one click to reconnect
-  $('#btnTrainer').textContent = mode === 'ble' || mode === 'wait' ? 'Disconnect' : again ? 'Reconnect' : 'Connect';
+  $('#btnTrainer').textContent = mode === 'ble' || mode === 'wait' ? (WEB ? 'Disconnect' : 'Options') : again ? 'Reconnect' : 'Connect';
   $('#btnTrainer').title = again ? `Reconnect ${d.trainer_name || 'trainer'}` : '';
   $('#btnTrainer').className = mode === 'ble' || mode === 'wait' || mode === 'sim' ? '' : again ? 'pri reconnect' : 'pri';  // simulated: a real trainer is optional
   $('#btnSim').hidden = mode === 'ble' || mode === 'wait' || !(account?.me()?.admin || mode === 'sim');  // the simulated trainer: the admin's testing tool $('#btnSim').textContent = mode === 'sim' ? 'Stop simulating' : 'No trainer? Simulate one';
@@ -426,7 +429,7 @@ function setStatus() {
   if (mode === 'sim' && document.activeElement !== $('#simW')) $('#simW').value = d.sim_w ?? simW;
   $('#hDot').className = 'dot ' + (d.hr ? 'on' : d.hr_waiting || d.hr_name ? 'wait' : '');
   $('#hTxt').textContent = d.hr ? `HR ${d.hr}` : d.hr_state === 'waiting_heartbeat' ? 'Strap found, waiting for heartbeat (wet the contacts)' : d.hr_state === 'connecting' ? 'HR connecting…' : d.hr_waiting || d.hr_name ? 'HR waiting' : 'HR off';
-  $('#btnHR').textContent = d.hr_name ? 'Disconnect' : d.reconnect?.hr ? 'Reconnect' : 'Connect';
+  $('#btnHR').textContent = d.hr_name ? (WEB ? 'Disconnect' : 'Options') : d.reconnect?.hr ? 'Reconnect' : 'Connect';
   const zs = d.shifter_name ? d.shifter_state || 'connecting' : null, gear = d.gear ?? 12;  // Zwift Ride shifters
   $('#zDot').className = 'dot ' + ({ connected: 'on', connecting: 'wait', locked: 'wait' }[zs] || '');
   $('#zTxt').textContent = zs === 'connected' ? `Gear ${gear}` : zs === 'locked' ? 'Ride locked' : zs ? 'Shifters…' : gear !== 12 ? `Gear ${gear}` : 'Shifters off';
@@ -438,9 +441,11 @@ function setStatus() {
   $('#pmDot').className = 'dot ' + ({ connected: 'on', connecting: 'wait' }[ps] || '');
   $('#pmTxt').textContent = ps === 'connected' ? (pv.cadence != null ? `${pv.cadence} rpm` : pv.power != null ? `${pv.power} W` : 'Power meter') : ps ? 'Power meter…' : 'Power meter off';
   $('#pmTxt').title = d.power_name ? `${d.power_name}${d.power_transport === 'ant' ? ' (ANT+)' : ''}` + (ps !== 'connected' && d.power_transport === 'ant' && d.ant?.error ? `. ${d.ant.error}` : '') : '';
-  $('#btnPM').textContent = ps ? 'Disconnect' : 'Connect';
+  $('#btnPM').textContent = ps ? 'Options' : 'Connect';
   if (d.hr_transport === 'ant') $('#hTxt').title = `${d.hr_name || 'Strap'} (ANT+)` + (d.ant?.error ? `. ${d.ant.error}` : '');
   renderSensors(d);
+  if (!WEB) for (const [k, on] of [['trainer', mode === 'ble' || mode === 'wait'], ['hr', !!d.hr_name], ['power', !!ps]]) { $(SENS_PILL[k]).classList.toggle('opens', on); if (on && !$(SENS_PILL[k]).title) $(SENS_PILL[k]).title = 'Options: what this device sends and where each reading is recorded from'; }
+  if (sensKind) renderSensor(d);
 }
 // Settings > Sensors: every connected source with what it sends now, the reading in use marked
 const SRC_FIELDS = [['power', 'Power', 'W'], ['cadence', 'Cadence', 'rpm'], ['hr', 'HR', 'bpm']];
@@ -477,7 +482,7 @@ function renderSensors(d) {
   $('#dbgOpen').style.display = dbg && window.JustWattsLocal?.openDebugFolder ? '' : 'none';
 }
 for (const [f, id] of [['power', '#srcPower'], ['cadence', '#srcCadence'], ['hr', '#srcHr']]) {
-  $(id).onchange = e => { settings.src = { power: 'auto', cadence: 'auto', hr: 'auto', ...settings.src, [f]: e.target.value }; saveSettings(['src']); };
+  $(id).onchange = e => setSource(f, e.target.value);
 }
 $('#dbgOn').onchange = e => { settings.debugDevices = e.target.value === '1'; saveSettings(['debugDevices']); };
 $('#dbgOpen').onclick = e => { e.preventDefault(); window.JustWattsLocal?.openDebugFolder?.(); };
@@ -508,9 +513,51 @@ async function scanDevices() {
 }
 $('#devScan').onclick = scanDevices;
 $('#devClose').onclick = () => $('#devModal').classList.remove('on');
+/* One sensor's options (local server): what it sends now, which device each reading is recorded from,
+   calibrate (ANT+ power meter), change device, disconnect. Opened by the device's Options button or its name. */
+function sensName(d, k) { return k === 'trainer' ? d.trainer_name || 'Trainer' : k === 'hr' ? d.hr_name || 'Heart rate strap' : d.power_name || 'Power meter'; }
+function setSource(f, v) { settings.src = { power: 'auto', cadence: 'auto', hr: 'auto', ...settings.src, [f]: v }; saveSettings(['src']); }
+function openSensor(kind) {
+  sensKind = kind; renderSensor(S?.devices || {});
+  $('#sensModal').classList.add('on'); setTimeout(() => $('#sensDone').focus?.(), 0);
+}
+function closeSensor() { sensKind = null; $('#sensModal').classList.remove('on'); }
+function renderSensor(d) {
+  const k = sensKind, src = d.sources || {}, list = src.list || [], used = src.used || {}, pick = src.pick || {};
+  const me = list.find(x => x.id === k), vals = me?.values || {};
+  const transport = k === 'trainer' ? 'Bluetooth' : (k === 'hr' ? d.hr_transport : d.power_transport) === 'ant' ? 'ANT+' : 'Bluetooth';
+  const state = me?.state === 'connected' || (k === 'trainer' && d.trainer === 'ble') ? 'Connected' : 'Connecting…';
+  const how = k === 'trainer' && d.trainer === 'ble' ? ({ ftms: ' · FTMS control', wahoo: ' · Wahoo control', fec: ' · Tacx FE-C control' }[d.trainer_protocol] || (d.trainer_control === false ? ' · power only' : '')) : '';
+  $('#sensTitle').textContent = sensName(d, k);
+  $('#sensSub').textContent = `${transport} · ${state}${how}`;
+  const nameOf = id => list.find(x => x.id === id)?.name || { trainer: 'Trainer', power: 'Power meter', hr: 'Strap' }[id] || '';
+  const rows = SRC_FIELDS.map(([f, , u]) => {
+    const label = { power: 'Power', cadence: 'Cadence', hr: 'Heart rate' }[f];
+    const has = f in vals, v = vals[f];
+    const now = has ? (v == null ? `${label}: quiet` : `This device sends ${v} ${u}`) : `This device sends no ${label.toLowerCase()}`;
+    const rec = used[f] ? `Recording from ${nameOf(used[f])}` : 'Nothing recorded yet';
+    return `<div class="srow"><span class="sl"><label for="sens-${esc(f)}">${esc(label)}</label><small>${esc(now)} · ${esc(rec)}</small></span>`
+      + `<span class="sc"><select id="sens-${esc(f)}"></select></span></div>`;
+  }).join('');
+  const cal = k === 'power' && d.power_transport === 'ant'
+    ? `<div class="srow"><span class="sl">Zero offset<small>Unclip, crank arms still, no foot on the pedals</small></span><span class="sc"><button id="sensCal"${d.power_state === 'connected' ? '' : ' disabled'}>Calibrate</button></span></div>` : '';
+  const box = $('#sensBody'), focus = document.activeElement?.id;
+  if (/^sens-/.test(document.activeElement?.id || '')) return;  // never redraw under an open picker
+  box.innerHTML = '<div class="hint">Which device each reading is shown and recorded from. Auto picks the best one sending and falls back if it goes quiet.</div>' + rows + cal;
+  for (const [f] of SRC_FIELDS) { const s = $('#sens-' + f); s.innerHTML = $(SENS_SEL[f]).innerHTML; s.value = pick[f] || settings.src?.[f] || 'auto'; s.onchange = e => setSource(f, e.target.value); }
+  if ($('#sensCal')) $('#sensCal').onclick = () => $('#btnCal').onclick();
+  if (focus && $(`#${focus}`)) $(`#${focus}`).focus?.();
+}
+$('#sensClose').onclick = closeSensor;
+$('#sensDone').onclick = closeSensor;
+$('#sensModal').addEventListener('click', e => { if (e.target === $('#sensModal')) closeSensor(); });
+$('#sensDisc').onclick = () => { const k = sensKind; closeSensor(); apiJson('/api/devices', { action: 'disconnect', kind: k }).catch(e => toast(e.message)); };
+$('#sensChange').onclick = () => { const k = sensKind; closeSensor(); openDevices(k); };
+for (const [k, sel] of Object.entries(SENS_PILL)) $(sel).addEventListener('click', () => { if ($(sel).classList.contains('opens')) openSensor(k); });
 $('#btnTrainer').onclick = () => {
   const m = S?.devices?.trainer;
-  if (m === 'ble' || m === 'wait') apiJson('/api/devices', { action: 'disconnect', kind: 'trainer' }).catch(e => toast(e.message));
+  if (!WEB && (m === 'ble' || m === 'wait')) openSensor('trainer');
+  else if (m === 'ble' || m === 'wait') apiJson('/api/devices', { action: 'disconnect', kind: 'trainer' }).catch(e => toast(e.message));
   else if (WEB) apiJson('/api/devices', { action: 'choose', kind: 'trainer' }).catch(e => { if (!/cancel/i.test(e.message)) toast(e.message); });  // browser chooser
   else openDevices('trainer');
 };
@@ -521,7 +568,8 @@ $('#btnSim').onclick = () => S?.devices?.trainer === 'sim' ? apiJson('/api/devic
 $('#simDn').onclick = () => simStep(-10); $('#simUp').onclick = () => simStep(10);
 $('#simW').onchange = e => setSimW(+e.target.value);
 $('#btnHR').onclick = () => {
-  if (S?.devices?.hr_name) apiJson('/api/devices', { action: 'disconnect', kind: 'hr' }).catch(e => toast(e.message));
+  if (!WEB && S?.devices?.hr_name) openSensor('hr');
+  else if (S?.devices?.hr_name) apiJson('/api/devices', { action: 'disconnect', kind: 'hr' }).catch(e => toast(e.message));
   else if (WEB) apiJson('/api/devices', { action: 'choose', kind: 'hr' }).catch(e => { if (!/cancel/i.test(e.message)) toast(e.message); });
   else openDevices('hr');
 };
@@ -531,7 +579,7 @@ $('#btnShift').onclick = () => {
   else openDevices('shifter');
 };
 $('#btnPM').onclick = () => {
-  if (S?.devices?.power_name) apiJson('/api/devices', { action: 'disconnect', kind: 'power' }).catch(e => toast(e.message));
+  if (S?.devices?.power_name) openSensor('power');
   else openDevices('power');
 };
 const shiftGear = d => act('shift', { d });  // toasts "Gear 13", or the +/- it became in ERG or level
@@ -918,7 +966,7 @@ const KEYS = {
   KeyG: () => courses.map.toggleFog(), KeyM: () => courses.map.toggleSound(), KeyK: () => courses.map.cycleKit(),
 };
 function onKey(e) {
-  if (e.key === 'Escape') { if (conn.escape()) return; picker.close(); detail.close(); sheet(false); $('#keysModal').classList.remove('on'); if ($('#welModal').classList.contains('on')) welcomeDone('closed'); return; }
+  if (e.key === 'Escape') { if (conn.escape()) return; if (sensKind) { closeSensor(); return; } picker.close(); detail.close(); sheet(false); $('#keysModal').classList.remove('on'); if ($('#welModal').classList.contains('on')) welcomeDone('closed'); return; }
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing && $('#v-workouts').classList.contains('on')) { e.preventDefault(); builder.undo(); return; }
   if (!V || typing) return;

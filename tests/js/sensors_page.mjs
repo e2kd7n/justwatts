@@ -84,6 +84,20 @@ await until(() => dev().sources.fallback.cadence && live().cadence === 60, 'fall
 await until(() => /quiet/.test($('#lCs').textContent), 'tile says so');
 out.fallback = { lCs: $('#lCs').textContent, lC: $('#lC').textContent, table: $('#srcTable').innerHTML, pmTxt: $('#pmTxt').textContent };
 
+// 2b. the power meter's Options panel: what it sends, where each reading is recorded from, change it there
+out.opts = { btnPM: $('#btnPM').textContent, btnTrainer: $('#btnTrainer').textContent, btnHR: $('#btnHR').textContent };
+$('#btnPM').onclick();
+await until(() => $('#sensModal').classList.contains('on') && $('#sensBody').innerHTML.includes('sens-cadence'), 'panel open');
+out.panel = { title: $('#sensTitle').textContent, sub: $('#sensSub').textContent, body: $('#sensBody').innerHTML, cad: $('#sens-cadence').value };
+$('#sens-cadence').value = 'trainer';
+$('#sens-cadence').onchange({ target: $('#sens-cadence') });
+await until(() => dev().sources.pick.cadence === 'trainer', 'pick saved from the panel');
+$('#sensDone').onclick();
+out.closed = !$('#sensModal').classList.contains('on');
+$('#srcCadence').value = 'power';
+$('#srcCadence').onchange({ target: $('#srcCadence') });
+await until(() => dev().sources.pick.cadence === 'power', 'pick back');
+
 // 3. the debug log switch: on, the page says where; the trainer says how it is controlled
 out.dbgOff = { txt: $('#dbgTxt').textContent, val: $('#dbgOn').value, open: $('#dbgOpen').style.display, tTitle: $('#tTxt').title };
 $('#dbgOn').value = '1';

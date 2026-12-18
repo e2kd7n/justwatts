@@ -51,7 +51,7 @@ def test_sensors_on_the_page(node, rig):  # noqa: F811
     assert p.returncode == 0, p.stderr
     out = json.loads(p.stdout)
     f = out["first"]
-    assert f["pmTxt"] == "90 rpm" and f["btnPM"] == "Disconnect" and "(ANT+)" in f["pmTitle"]
+    assert f["pmTxt"] == "90 rpm" and f["btnPM"] == "Options" and "(ANT+)" in f["pmTitle"]
     assert "ANT+ power meter 4321" in f["table"] and "Zwift Hub" in f["table"]
     assert '<td class="use">90 rpm</td>' in f["table"]            # cadence: the power meter's, ticked
     assert '<td class="use">201 W</td>' in f["table"]             # power: the trainer's (auto)
@@ -65,3 +65,10 @@ def test_sensors_on_the_page(node, rig):  # noqa: F811
     assert off["tTitle"] == "Controlled over FTMS"
     assert on["val"] == "1" and str(server.cfg.debug_dir) in on["txt"] and on["open"] == "none"  # a browser: no folder button
     assert out["opened"] is True and server.settings["debugDevices"] is True and hub.trace is not None
+    o, pn = out["opts"], out["panel"]
+    assert o == {"btnPM": "Options", "btnTrainer": "Options", "btnHR": "Connect"}  # a connected source: options, not "Disconnect"
+    assert pn["title"] == "ANT+ power meter 4321" and pn["sub"].startswith("ANT+ · ")
+    # the power meter went quiet in step 2 (cadence from the trainer now): the panel says so
+    assert "Cadence: quiet" in pn["body"] and "Recording from Zwift Hub" in pn["body"], pn["body"]
+    assert "This device sends no heart rate" in pn["body"] and "Calibrate" in pn["body"]
+    assert out["closed"] is True

@@ -73,6 +73,9 @@ nav button.on svg{color:var(--acc)}
 .dev .pill{flex:1;min-width:0}
 .dev .pill>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dev button{height:28px;padding:0 10px;font-size:12px}
+.dev .pill>span.opens{cursor:pointer}.dev .pill>span.opens:hover{text-decoration:underline}
+#sensBody .srow{padding:10px 0}
+#sensBody .sc select{min-width:200px}
 .dev button:not(.pri){background:none;border-color:var(--line2);color:var(--dim)}
 .dev button:not(.pri):hover{color:var(--ink)}
 .simrow[hidden],.simlink[hidden]{display:none}.simlink{background:none;border:0;padding:2px 10px;height:auto;font-size:11px;color:var(--faint);text-align:left;cursor:pointer}.simlink:hover{color:var(--ink)}
