@@ -133,3 +133,12 @@ def test_erg_settings_are_checked(tmp_path):
         assert srv.update_settings({"ergLead": "auto"}).get("settings", {}).get("ergLead", srv.settings["ergLead"]) == "auto"
     finally:
         srv.server_close()
+
+
+def test_a_cadence_dropout_is_not_grinding(rig):
+    """Seen on a real ride: the cadence source read 0 rpm for minutes while the rider held 190 W. That is a
+    sensor gap, not low cadence: ERG keeps holding (stopping altogether pauses the ride instead)."""
+    rig.ride("20m 100%")
+    rig.tick(5)
+    assert rig.tick(10, cadence=0, power=200) == {"k": "erg", "w": 200}
+    assert not rig.e.state({})["ride"]["erg_released"]

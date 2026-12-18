@@ -389,7 +389,8 @@ class RideEngine:
         if not (on and erg and has_cad) or r.paused:
             g["low"] = g["high"] = 0.0
         elif not g["released"]:
-            g["low"] = g["low"] + dt if d.cadence < lo else 0.0
+            # 0 rpm with power going in is a cadence sensor dropping out, not grinding (stopping pauses the ride)
+            g["low"] = g["low"] + dt if 0 < d.cadence < lo else 0.0
             if g["low"] >= 3:
                 g.update(released=True, low=0.0, ramp=None, settle=None)
                 self.log_event(f"ERG RELEASED at T+{E.fmt_t(r.el)}: cadence {round(d.cadence)} rpm under {lo}")
