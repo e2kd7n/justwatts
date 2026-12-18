@@ -680,7 +680,12 @@ function renderRide() {
     $('#ivNow').textContent = S.ride.course ? '' : V.jr.m === 'w' ? `ERG ${V.jr.w} W` : V.jr.m === 'r' ? `Resistance level ${(+V.jr.r).toFixed(1)}` : valText('g').replace(/^\w/, c => c.toUpperCase());  // a course shows its own grade under the chart
     $('#ivNext').textContent = ''; $('#ivBar').style.width = '0';
   }
-  $('#rClock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  {  // time of day, and when the workout ends: now + what is left (a pause moves it later; an open ride has no end)
+    const hm = t => t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), now = new Date();
+    const left = V.cw && V.cw.total > V.el ? V.cw.total - V.el : 0;
+    $('#rClock').textContent = left ? `${hm(now)} · ends ${hm(new Date(now.getTime() + left * 1000))}` : hm(now);
+    $('#rClock').title = left ? 'Time now · when the workout ends at this pace (pausing moves it later)' : '';
+  }
   const cwDraw = V.cw && V.el > V.cw.total ? { ...V.cw, total: V.el * 1.02 } : V.cw;
   courses.renderRide(S.ride.course);  // first: Map focus may move the chart
   if ($('#v-ride').classList.contains('on')) drawChart($('#rideChart'), { cw: cwDraw, ftp: V.ftp, samples, el: V.el, k: kk });
