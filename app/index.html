@@ -27,12 +27,12 @@
   <div class="conn" aria-label="Devices">
     <div class="side-h">Devices</div>
     <span class="pill off" id="srvState" style="display:none" aria-hidden="true" role="status">Server offline</span>
-    <div class="dev"><span class="pill"><i class="dot" id="tDot"></i><span id="tTxt">Trainer off</span></span><button id="btnTrainer" class="pri">Connect trainer</button></div>
+    <div class="dev"><span class="pill"><i class="dot" id="tDot"></i><span class="dtx"><span id="tTxt">Trainer</span><small class="dmeta" id="tMeta">Not connected</small></span></span><button id="btnTrainer" class="pri">Connect trainer</button></div>
     <div class="dev simrow" id="simRow" hidden><span class="pill">Power</span><button id="simDn" title="-10 W (,)">−</button><input id="simW" type="number" min="0" max="1500" step="5" inputmode="numeric" aria-label="Simulated power, watts"><span class="u">W</span><button id="simUp" title="+10 W (.)">+</button></div>
     <button class="simlink" id="btnSim" hidden title="Ride without a trainer: set the power yourself">No trainer? Simulate one</button>
-    <div class="dev"><span class="pill"><i class="dot" id="hDot"></i><span id="hTxt">HR off</span></span><button id="btnHR">Connect HR</button></div>
-    <div class="dev serveronly"><span class="pill" title="Power meter on the bike (Bluetooth or ANT+): cadence and power"><i class="dot" id="pmDot"></i><span id="pmTxt">Power meter off</span></span><button id="btnPM">Connect</button></div>
-    <div class="dev"><span class="pill" title="Zwift Ride: left shifter easier, right shifter harder"><i class="dot" id="zDot"></i><span id="zTxt">Shifters off</span></span><button id="btnShift">Connect</button></div>
+    <div class="dev"><span class="pill"><i class="dot" id="hDot"></i><span class="dtx"><span id="hTxt">Heart rate</span><small class="dmeta" id="hMeta">Not connected</small></span></span><button id="btnHR">Connect HR</button></div>
+    <div class="dev serveronly"><span class="pill" title="Power meter on the bike (Bluetooth or ANT+): cadence and power"><i class="dot" id="pmDot"></i><span class="dtx"><span id="pmTxt">Power meter</span><small class="dmeta" id="pmMeta">Not connected</small></span></span><button id="btnPM">Connect</button></div>
+    <div class="dev"><span class="pill" title="Zwift Ride: left shifter easier, right shifter harder"><i class="dot" id="zDot"></i><span class="dtx"><span id="zTxt">Shifters</span><small class="dmeta" id="zMeta">Not connected</small></span></span><button id="btnShift">Connect</button></div>
     <a class="getapp hint webonly" id="getApp" href="/download" style="margin-top:6px" hidden>Desktop app: more stable Bluetooth</a>
   </div>
   <div class="acct webonly" id="acctSlot"></div>

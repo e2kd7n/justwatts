@@ -86,7 +86,7 @@ def test_reload_mid_ride_keeps_riding(node, srv):
     out = run_page(node, srv, "boot")
     assert out["ride"] == "Long" and out["started"] and out["rideOn"] == ""
     assert out["el"].startswith("1:3")
-    assert out["tTxt"] == "Simulated"
+    assert out["tTxt"] == "Simulated trainer"
     assert not [p for p in out["posts"] if "control" in p]  # booting never touches the ride
     assert eng.ride and eng.ride.started and len(eng.ride.samples) == 90
 

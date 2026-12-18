@@ -417,7 +417,6 @@ let simW = 200;  // the simulated trainer's power until the server reports one
 function setStatus() {
   const d = S?.devices || {}, mode = d.trainer || 'none';
   $('#tDot').className = 'dot ' + ({ ble: 'on', wait: 'wait', sim: 'sim' }[mode] || '');
-  $('#tTxt').textContent = { none: 'Trainer off', wait: 'Connecting…', ble: (d.trainer_name || 'Trainer') + (d.trainer_control === false ? ' (power only)' : ''), sim: 'Simulated' }[mode] || 'Trainer off';
   $('#tTxt').title = mode !== 'ble' ? '' : d.trainer_control === false ? 'This trainer has no FTMS, Wahoo or Tacx control: it reports power, but ERG, grade and level do nothing'
     : { ftms: 'Controlled over FTMS', wahoo: 'Controlled with Wahoo\'s own protocol (no FTMS)', fec: 'Controlled with Tacx FE-C over Bluetooth (no FTMS)' }[d.trainer_protocol] || '';
   const again = d.reconnect?.trainer;  // web: after a reload the browser needs one click to reconnect
@@ -428,24 +427,67 @@ function setStatus() {
   $('#simRow').hidden = mode !== 'sim';
   if (mode === 'sim' && document.activeElement !== $('#simW')) $('#simW').value = d.sim_w ?? simW;
   $('#hDot').className = 'dot ' + (d.hr ? 'on' : d.hr_waiting || d.hr_name ? 'wait' : '');
-  $('#hTxt').textContent = d.hr ? `HR ${d.hr}` : d.hr_state === 'waiting_heartbeat' ? 'Strap found, waiting for heartbeat (wet the contacts)' : d.hr_state === 'connecting' ? 'HR connecting…' : d.hr_waiting || d.hr_name ? 'HR waiting' : 'HR off';
+  $('#hTxt').title = '';
   $('#btnHR').textContent = d.hr_name ? (WEB ? 'Disconnect' : 'Options') : d.reconnect?.hr ? 'Reconnect' : 'Connect';
   const zs = d.shifter_name ? d.shifter_state || 'connecting' : null, gear = d.gear ?? 12;  // Zwift Ride shifters
   $('#zDot').className = 'dot ' + ({ connected: 'on', connecting: 'wait', locked: 'wait' }[zs] || '');
-  $('#zTxt').textContent = zs === 'connected' ? `Gear ${gear}` : zs === 'locked' ? 'Ride locked' : zs ? 'Shifters…' : gear !== 12 ? `Gear ${gear}` : 'Shifters off';
   $('#zTxt').title = zs === 'locked' ? d.error || '' : zs === 'connected' ? `${d.shifter_name}: left shifter easier, right harder` : '';
   $('#btnShift').textContent = zs ? 'Disconnect' : d.reconnect?.shifter ? 'Reconnect' : 'Connect';
   $('#hGear').textContent = zs === 'connected' || gear !== 12 ? `gear ${gear}` : '';
   // power meter (local server only): Bluetooth or ANT+
-  const ps = d.power_name ? d.power_state || 'connecting' : null, pv = d.sources?.list?.find(x => x.id === 'power')?.values || {};
+  const ps = d.power_name ? d.power_state || 'connecting' : null;
   $('#pmDot').className = 'dot ' + ({ connected: 'on', connecting: 'wait' }[ps] || '');
-  $('#pmTxt').textContent = ps === 'connected' ? (pv.cadence != null ? `${pv.cadence} rpm` : pv.power != null ? `${pv.power} W` : 'Power meter') : ps ? 'Power meter…' : 'Power meter off';
   $('#pmTxt').title = d.power_name ? `${d.power_name}${d.power_transport === 'ant' ? ' (ANT+)' : ''}` + (ps !== 'connected' && d.power_transport === 'ant' && d.ant?.error ? `. ${d.ant.error}` : '') : '';
   $('#btnPM').textContent = ps ? 'Options' : 'Connect';
   if (d.hr_transport === 'ant') $('#hTxt').title = `${d.hr_name || 'Strap'} (ANT+)` + (d.ant?.error ? `. ${d.ant.error}` : '');
+  renderDevRows(d, mode, ps, zs, gear);
   renderSensors(d);
   if (!WEB) for (const [k, on] of [['trainer', mode === 'ble' || mode === 'wait'], ['hr', !!d.hr_name], ['power', !!ps]]) { $(SENS_PILL[k]).classList.toggle('opens', on); if (on && !$(SENS_PILL[k]).title) $(SENS_PILL[k]).title = 'Options: what this device sends and where each reading is recorded from'; }
   if (sensKind) renderSensor(d);
+}
+// Device rows (sidebar): the same three parts for every device: name; connection method and state; a symbol for each
+// kind of data it gives (accent: that reading is recorded from this device). Hover a symbol for its live value.
+const DEV_ICON = {
+  control: '<path d="M4 6h7M14 6h2M4 14h2M9 14h7"/><circle cx="12.5" cy="6" r="1.6"/><circle cx="7.5" cy="14" r="1.6"/>',
+  power: '<path d="M11 2.5L4.5 11h5l-1 6.5L15 9h-5z"/>',
+  cadence: '<path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9"/><path d="M14.5 3v3.5H11"/>',
+  speed: '<path d="M3.5 14a6.5 6.5 0 1 1 13 0"/><path d="M10 14l3-4"/>',
+  hr: '<path d="M10 16s-6-3.6-6-8a3.2 3.2 0 0 1 6-1.6A3.2 3.2 0 0 1 16 8c0 4.4-6 8-6 8z"/>',
+  gears: '<circle cx="10" cy="10" r="2.6"/><path d="M10 3v2M10 15v2M3 10h2M15 10h2M5 5l1.4 1.4M13.6 13.6L15 15M5 15l1.4-1.4M13.6 6.4L15 5"/>',
+};
+const DEV_WORD = { control: 'Trainer control', power: 'Power', cadence: 'Cadence', speed: 'Speed', hr: 'Heart rate', gears: 'Gears' };
+const DEV_UNIT = { power: ' W', cadence: ' rpm', speed: ' km/h', hr: ' bpm' };
+function devMeta(sel, transport, state, data) {  // data: [[kind, value or null, recorded from here?], ...]
+  const icons = data.map(([k, v, rec]) => {
+    const t = DEV_WORD[k] + (v != null && v !== '' ? ': ' + v + (DEV_UNIT[k] || '') : '') + (rec ? ' (recorded from this device)' : '');
+    return '<svg viewBox="0 0 20 20" role="img" class="' + (rec ? 'rec' : '') + '" aria-label="' + esc(t) + '"><title>' + esc(t) + '</title>' + DEV_ICON[k] + '</svg>';
+  }).join('');
+  $(sel).innerHTML = [transport, state].filter(Boolean).map(x => '<span>' + esc(x) + '</span>').join('<span>·</span>') + (icons ? '<span class="di">' + icons + '</span>' : '');
+}
+function renderDevRows(d, mode, ps, zs, gear) {
+  const list = d.sources?.list || [], used = d.sources?.used || {};
+  const vals = id => list.find(x => x.id === id)?.values;
+  const fields = (id, v, fallback) => (v ? Object.keys(v) : fallback).filter(k => DEV_ICON[k]).map(k => [k, v?.[k] ?? null, used[k] === id]);
+  // trainer
+  const on = mode === 'ble' || mode === 'wait';
+  $('#tTxt').textContent = mode === 'sim' ? 'Simulated trainer' : on ? d.trainer_name || 'Trainer' : 'Trainer';
+  const tv = vals('trainer'), ctl = mode === 'sim' || (mode === 'ble' && d.trainer_control !== false);
+  devMeta('#tMeta', on ? 'Bluetooth' : '', { none: 'Not connected', wait: 'Connecting…', ble: d.trainer_control === false ? 'Connected, power only' : 'Connected', sim: 'Simulated' }[mode] || 'Not connected',
+    mode === 'ble' || mode === 'sim' ? [...(ctl ? [['control', null, true]] : []), ...fields('trainer', tv, WEB || mode === 'sim' ? ['power', 'cadence', 'speed'] : ['power', 'speed'])] : []);
+  // heart rate
+  const hrOn = !!(d.hr || d.hr_name || d.hr_waiting);
+  $('#hTxt').textContent = d.hr_name || 'Heart rate';
+  devMeta('#hMeta', hrOn ? (d.hr_transport === 'ant' ? 'ANT+' : 'Bluetooth') : '',
+    d.hr ? 'Connected' : d.hr_state === 'waiting_heartbeat' ? 'Waiting for a heartbeat (wet the contacts)' : d.hr_state === 'connecting' ? 'Connecting…' : hrOn ? 'Waiting' : 'Not connected',
+    d.hr ? [['hr', d.hr, WEB || used.hr === 'hr']] : []);
+  // power meter (local server)
+  $('#pmTxt').textContent = d.power_name || 'Power meter';
+  devMeta('#pmMeta', ps ? (d.power_transport === 'ant' ? 'ANT+' : 'Bluetooth') : '',
+    ps === 'connected' ? 'Connected' : ps ? 'Connecting…' : 'Not connected', ps === 'connected' ? fields('power', vals('power'), ['power', 'cadence']) : []);
+  // shifters
+  $('#zTxt').textContent = d.shifter_name || 'Shifters';
+  devMeta('#zMeta', zs ? 'Bluetooth' : '', { connected: 'Connected', connecting: 'Connecting…', locked: 'Locked' }[zs] || 'Not connected',
+    zs === 'connected' || gear !== 12 ? [['gears', gear, false]] : []);
 }
 // Settings > Sensors: every connected source with what it sends now, the reading in use marked
 const SRC_FIELDS = [['power', 'Power', 'W'], ['cadence', 'Cadence', 'rpm'], ['hr', 'HR', 'bpm']];

@@ -73,7 +73,7 @@ const out = {};
 // 1. both sources sending: the power meter row, the Sensors table, the cadence tile
 await until(() => dev().sources?.list?.length === 2 && dev().power_state === 'connected' && live().cadence === 90, 'power meter cadence');
 await until(() => $('#srcTable').innerHTML.includes('ANT+ power meter 4321'), 'table rendered');
-out.first = { pmTxt: $('#pmTxt').textContent, pmTitle: $('#pmTxt').title, btnPM: $('#btnPM').textContent, table: $('#srcTable').innerHTML,
+out.first = { pmTxt: $('#pmTxt').textContent, pmMeta: $('#pmMeta').innerHTML, tMeta: $('#tMeta').innerHTML, pmTitle: $('#pmTxt').title, btnPM: $('#btnPM').textContent, table: $('#srcTable').innerHTML,
   pick: $('#srcCadence').value, lCs: $('#lCs').textContent, lC: $('#lC').textContent, ant: $('#antTxt').textContent };
 
 // 2. the rider picks the power meter for cadence (as the select would), then it goes quiet

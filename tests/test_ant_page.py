@@ -51,12 +51,14 @@ def test_sensors_on_the_page(node, rig):  # noqa: F811
     assert p.returncode == 0, p.stderr
     out = json.loads(p.stdout)
     f = out["first"]
-    assert f["pmTxt"] == "90 rpm" and f["btnPM"] == "Options" and "(ANT+)" in f["pmTitle"]
+    assert f["pmTxt"] == "ANT+ power meter 4321" and "<span>ANT+</span>" in f["pmMeta"] and "<span>Connected</span>" in f["pmMeta"] and "Cadence: 90 rpm (recorded from this device)" in f["pmMeta"] and f["btnPM"] == "Options" and "(ANT+)" in f["pmTitle"]
     assert "ANT+ power meter 4321" in f["table"] and "Zwift Hub" in f["table"]
     assert '<td class="use">90 rpm</td>' in f["table"]            # cadence: the power meter's, ticked
     assert '<td class="use">201 W</td>' in f["table"]             # power: the trainer's (auto)
     assert f["pick"] == "auto" and f["lCs"].startswith("target ") and f["lC"] == 90
     assert f["ant"].startswith("In use")
+    assert "<span>Bluetooth</span>" in f["tMeta"] and 'aria-label="Trainer control (recorded from this device)"' in f["tMeta"]
+    assert 'aria-label="Power: 201 W (recorded from this device)"' in f["tMeta"] and 'aria-label="Cadence: 60 rpm"' in f["tMeta"]
     fb = out["fallback"]
     assert fb["lC"] == 60 and fb["lCs"] == "from trainer: power meter quiet"
     assert '<td class="use">60 rpm</td>' in fb["table"] and "connecting" in fb["table"]
