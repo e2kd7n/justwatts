@@ -11,6 +11,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
+const http = require('node:http');
 const { app, BrowserWindow, Menu, dialog, ipcMain, powerSaveBlocker, shell } = require('electron');
 
 const ROOT = path.join(__dirname, '..');
@@ -48,13 +49,26 @@ async function pickPort() {
   return new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 }
 
-const api = (p, init = {}) => fetch(base + p, { ...init, headers: { Origin: base, 'X-HW': '1', 'Content-Type': 'application/json', ...(init.headers || {}) } });
+// Plain node:http, body always read to the end. (fetch from the main process left bodies unread, and undici then threw
+// "assert(!this.paused)" when the local server closed the connection.)
+function get(p, ms = 3000) {
+  return new Promise(res => {
+    const req = http.get(base + p, { headers: { Origin: base, 'X-HW': '1' }, timeout: ms }, r => {
+      const chunks = [];
+      r.on('data', c => chunks.push(c));
+      r.on('end', () => res({ status: r.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+      r.on('error', () => res(null));
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => res(null));
+  });
+}
 
 async function waitUp(child, ms = 45000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     if (child.exitCode !== null) return false;
-    try { const r = await fetch(base + '/', { signal: AbortSignal.timeout(1000) }); if (r.ok) return true; } catch {}
+    const r = await get('/', 1000); if (r && r.status === 200) return true;
     await new Promise(r => setTimeout(r, 250));
   }
   return false;
@@ -106,7 +120,8 @@ function setRiding(on) {
 }
 
 async function state() {
-  try { const r = await api('/api/state', { signal: AbortSignal.timeout(3000) }); return r.ok ? (await r.json()).state : null; } catch { return null; }
+  const r = await get('/api/state'); if (!r || r.status !== 200) return null;
+  try { return JSON.parse(r.body).state; } catch { return null; }
 }
 
 function watchRide() {  // keep the display awake and ask before closing while a ride runs
@@ -163,6 +178,9 @@ function menu() {
     { role: 'windowMenu' },
   ]));
 }
+
+// a stray error in the app's own code must not interrupt a ride: log it (local-server.log) instead of a dialog
+process.on('uncaughtException', e => log(`app error: ${e && e.stack || e}`));
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
