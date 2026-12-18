@@ -112,6 +112,6 @@ def test_a_missing_stick_is_logged_once_per_change(tmp_path):
     h = DeviceHub(tmp_path / "devices.json", ble_enabled=False, ant_enabled=False)
     logs = []
     h.log = logs.append
-    for s in ("missing", "missing", "missing", "open", "missing"):
+    for s in ("opening", "missing", "opening", "missing", "opening", "missing", "ok", "opening", "missing"):
         h._on_ant_state("stick", s)
     assert logs == ["ANT+ stick: missing", "ANT+ stick: missing"]
