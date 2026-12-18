@@ -235,3 +235,43 @@ class PowerDecoder:
 
 def decoder(dev_type: int):
     return HRDecoder() if dev_type == HR_TYPE else PowerDecoder()
+
+
+# ---------- common pages: who made it, and its battery ----------
+# FIT/ANT+ manufacturer ids for makers of power meters, trainers and straps (others show as "maker <id>")
+MAKERS = {1: "Garmin", 6: "SRM", 7: "Quarq", 9: "Saris", 15: "Garmin", 23: "Suunto", 29: "power2max",
+          32: "Wahoo", 48: "Pioneer", 51: "4iiii", 60: "Rotor", 63: "Specialized", 69: "Stages", 73: "Wattbike",
+          86: "Elite", 89: "Tacx", 95: "Stryd", 99: "Look", 107: "Magene", 123: "Polar", 260: "Zwift",
+          263: "Favero", 268: "SRAM", 289: "Hammerhead", 294: "COROS"}
+BATTERY = {1: "new", 2: "good", 3: "ok", 4: "low", 5: "critical"}  # ANT+ descriptive battery status
+
+
+def maker_name(mid: int | None) -> str | None:
+    return None if mid is None else MAKERS.get(mid, f"maker {mid}")
+
+
+def common_page(dev_type: int, page: bytes) -> dict:
+    """Manufacturer and battery from a data page, if it carries them: {"maker": id} or
+    {"battery": {"status", "volts", "pct"}}; {} otherwise. Heart rate straps use their own page numbers
+    (the top bit toggles); everything else the common pages 0x50 and 0x52."""
+    if len(page) < 8:
+        return {}
+    if dev_type == HR_TYPE:
+        n = page[0] & 0x7F
+        if n == 2:  # manufacturer information: id in byte 1
+            return {"maker": page[1]}
+        if n == 7:  # battery status: level %, fractional + coarse voltage, status bits 4-6
+            pct = page[1] if page[1] <= 100 else None
+            return {"battery": _battery(page[3], page[2], pct)}
+        return {}
+    if page[0] == 0x50:  # manufacturer's information: id in bytes 4-5
+        return {"maker": page[4] | page[5] << 8}
+    if page[0] == 0x52:  # battery status: fractional voltage byte 6, coarse voltage and status byte 7
+        return {"battery": _battery(page[7], page[6], None)}
+    return {}
+
+
+def _battery(desc: int, frac: int, pct: int | None) -> dict:
+    coarse = desc & 0x0F
+    volts = round(coarse + frac / 256, 2) if coarse != 0x0F else None
+    return {"status": BATTERY.get(desc >> 4 & 0x07), "volts": volts, "pct": pct}

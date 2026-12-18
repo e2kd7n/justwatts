@@ -30,6 +30,7 @@ def test_sensors_on_the_page(node, rig):  # noqa: F811
 
     def feed():  # the trainer (rough cadence 60) and the power meter (90 rpm), until the rider picks the power meter
         ev = [0, 0]
+        pm.send(bytes([0x52, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 154, 4 << 4 | 2]))  # battery low, 2.6 V
         while not stop.is_set():
             trainer.notify[ftms.INDOOR_BIKE_DATA](None, bytearray(
                 struct.pack("<H", 0x0044) + struct.pack("<H", 3000) + struct.pack("<H", 120) + struct.pack("<h", 201)))
@@ -74,3 +75,6 @@ def test_sensors_on_the_page(node, rig):  # noqa: F811
     assert "Cadence: quiet" in pn["body"] and "Recording from Zwift Hub" in pn["body"], pn["body"]
     assert "This device sends no heart rate" in pn["body"] and "Calibrate" in pn["body"]
     assert out["closed"] is True
+    # battery: in the panel only, with what to do about it
+    assert "Battery" in pn["body"] and "2.60 V · low" in pn["body"] and "Replace the battery soon." in pn["body"]
+    assert "Battery" not in f["pmMeta"]

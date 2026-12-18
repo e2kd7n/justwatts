@@ -421,12 +421,16 @@ class AntRadio:
     def _kind(ch: int) -> str:
         return {v: k for k, v in CHANNELS.items()}.get(ch, "?")
 
-    def _found(self, num: int, dev_type: int, trans: int) -> None:
+    def _found(self, num: int, dev_type: int, trans: int, page: bytes | None = None) -> None:
         if not num:
             return
         addr = ant.address(dev_type, num, trans)
         with self._lock:
-            self.found[addr] = {"address": addr, "number": num, "type": dev_type, "trans": trans}
+            d = self.found.setdefault(addr, {"address": addr, "number": num, "type": dev_type, "trans": trans})
+            if page:
+                if dev_type == ant.POWER_TYPE and page[0] == ant.P_WHEEL_TORQUE:
+                    d["wheel"] = True  # a trainer's own power broadcast: wheel torque, no crank cadence
+                d.update(ant.common_page(dev_type, page))
 
     def _dispatch(self, mid: int, p: bytes) -> None:
         if mid == ant.MSG_CHANNEL_ID and len(p) >= 5:  # answer to a channel id request
@@ -465,7 +469,7 @@ class AntRadio:
             cid = ant.channel_id(p)
             if kind == "scan":
                 if cid:
-                    self._found(*cid)
+                    self._found(*cid, page=page)
                 elif now - self._id_asked > 0.25:  # no extended data from this stick: ask who it is
                     self._id_asked = now
                     self._write(ant.message(ant.MSG_REQUEST, [ch, ant.MSG_CHANNEL_ID]))

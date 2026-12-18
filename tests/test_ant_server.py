@@ -54,7 +54,8 @@ def test_erg_on_bluetooth_trainer_with_ant_power_meter_cadence(rig):
     # pair: the trainer over Bluetooth, the power meter over ANT+ (listed with its transport)
     st, j = req("POST", "/api/devices", {"action": "scan", "kind": "power", "timeout": 0.5})
     assert st == 200, j
-    assert {"address": "ant:11:4321:5", "name": "ANT+ power meter 4321", "rssi": None, "transport": "ant"} in j["devices"]
+    assert {"address": "ant:11:4321:5", "name": "ANT+ power meter 4321", "rssi": None, "transport": "ant",
+            "maker": None, "trainer_broadcast": False} in j["devices"]
     st, j = req("POST", "/api/devices", {"action": "connect", "kind": "power", "address": "ant:11:4321:5",
                                          "name": "ANT+ power meter 4321"})
     assert st == 200 and j["power_transport"] == "ant"

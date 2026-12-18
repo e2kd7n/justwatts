@@ -269,7 +269,8 @@ def test_hub_ant_power_meter_end_to_end(tmp_path, stick):
         found = h.scan("power", 0.4)
         pm.page = p10(1, 0, 0)
         found = found or h.scan("power", 0.4)
-        assert found == [{"address": "ant:11:31337:5", "name": "ANT+ power meter 31337", "rssi": None, "transport": "ant"}]
+        assert found == [{"address": "ant:11:31337:5", "name": "ANT+ power meter 31337", "rssi": None, "transport": "ant",
+                          "maker": None, "trainer_broadcast": False}]
         h.connect("power", found[0]["address"], found[0]["name"])
         assert json.loads((tmp_path / "devices.json").read_text())["power"]["transport"] == "ant"
         ev = [1, 0]

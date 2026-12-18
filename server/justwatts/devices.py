@@ -67,6 +67,10 @@ class DeviceHub:
         self.store = store
         # the rider's own names for devices, by address (kept in devices.json; shown everywhere, recorded with rides)
         self.names: dict[str, str] = {str(k): str(v) for k, v in ((self._load().get("names") or {}).items()) if v}
+        # makers seen on ANT+ common pages, by address (kept, so a scan can name a device before its page comes round)
+        self.makers: dict[str, int] = {str(k): int(v) for k, v in ((self._load().get("makers") or {}).items())
+                                       if isinstance(v, int)}
+        self.battery: dict[str, dict] = {}  # kind -> {"status", "volts", "pct", "at"} as the device last reported it
         self.trace = trace  # DeviceTrace: every byte in and out, local file (--debug-devices or the Settings switch)
         self.trace_forced = False  # on from the command line: the page cannot turn it off
         self.ble_enabled = ble_enabled_by_env() if ble_enabled is None else ble_enabled
@@ -219,6 +223,7 @@ class DeviceHub:
         self.store.parent.mkdir(parents=True, exist_ok=True)
         data = {k: getattr(self, k) if self._wanted[k] else self._dormant.get(k) for k in KINDS}
         data["names"] = self.names
+        data["makers"] = self.makers
         tmp = self.store.with_suffix(".tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(tmp, self.store)
@@ -243,6 +248,7 @@ class DeviceHub:
                 "power_state": self.power_state if self._wanted["power"] else None,
                 "power_transport": self._transport(self.power) if self._wanted["power"] else None,
                 "sources": self.sources(), "calibration": self.calibration,
+                "battery": {k: v for k, v in self.battery.items() if self._wanted.get(k)},
                 "device_names": {k: (getattr(self, k) or {}).get("device_name") or (getattr(self, k) or {}).get("name")
                                  for k in KINDS if self._wanted[k] and getattr(self, k)},
                 "ant": self._radio.status() if self._radio else {"state": "off", "error": None, "stick": None},
@@ -373,10 +379,24 @@ class DeviceHub:
         return self._run(go(), timeout + 10)
 
     def _scan_ant(self, kind: str, timeout: float) -> list[dict]:
-        label = {"hr": "ANT+ heart rate", "power": "ANT+ power meter"}[kind]
+        """ANT+ devices nearby, named by maker where known (seen in this scan or remembered from a connection);
+        a power broadcast with wheel-torque pages is a trainer's own, flagged so it isn't taken for a meter."""
         found = self._ant().scan(kind, timeout)
-        return [{"address": d["address"], "name": f"{label} {d['number']}", "rssi": None, "transport": "ant"}
-                for d in sorted(found, key=lambda d: d["number"])]
+        out = []
+        for d in sorted(found, key=lambda d: (bool(d.get("wheel")), d["number"])):
+            if "maker" in d:
+                self.makers[d["address"]] = d["maker"]
+            maker = antp.maker_name(self.makers.get(d["address"]))
+            if kind == "hr":
+                name = f"{maker} heart rate {d['number']}" if maker else f"ANT+ heart rate {d['number']}"
+            elif d.get("wheel"):
+                name = f"{maker + ' trainer' if maker else 'Trainer'} power {d['number']} (not a power meter)"
+            else:
+                name = f"{maker} power meter {d['number']}" if maker else f"ANT+ power meter {d['number']}"
+            out.append({"address": d["address"], "name": name, "rssi": None, "transport": "ant",
+                        "maker": maker, "trainer_broadcast": bool(d.get("wheel"))})
+        self._save()
+        return out
 
     def connect(self, kind: str, address: str, name: str | None = None) -> None:
         """Remember and connect. Returns once the first attempt finishes (reconnects continue in background)."""
@@ -457,8 +477,39 @@ class DeviceHub:
         if kind in ("power", "hr", "trainer"):
             self._merge()
 
+    # ---------- battery ----------
+    BATTERY_LEVEL = "00002a19-0000-1000-8000-00805f9b34fb"
+    LOW_PCT = 20  # Bluetooth percent at or under this reads as low; 10 as critical
+
+    async def _ble_battery(self, kind: str, c) -> None:
+        """Battery Service level (percent): read once, then follow notifications where the device sends them."""
+        chars = {str(ch.uuid).lower() for sv in (getattr(c, "services", None) or [])
+                 for ch in (getattr(sv, "characteristics", None) or [])}
+        if self.BATTERY_LEVEL not in chars or not hasattr(c, "read_gatt_char"):
+            return
+
+        def take(data):
+            d = bytes(data)
+            if d and d[0] <= 100:
+                pct = d[0]
+                st = "critical" if pct <= 10 else "low" if pct <= self.LOW_PCT else "ok" if pct <= 50 else "good"
+                self._set_battery(kind, {"status": st, "volts": None, "pct": pct})
+        try:
+            take(await asyncio.wait_for(c.read_gatt_char(self.BATTERY_LEVEL), 5))
+            await c.start_notify(self.BATTERY_LEVEL, lambda _s, d: take(d))
+        except Exception:  # noqa: BLE001 - a battery we can't read is no reason to drop the device
+            pass
+
+    def _set_battery(self, kind: str, b: dict) -> None:
+        old = self.battery.get(kind) or {}
+        self.battery[kind] = {**b, "at": time.time()}
+        if b.get("status") in ("low", "critical") and old.get("status") != b["status"]:
+            name = (getattr(self, kind) or {}).get("name") or kind
+            self.log(f"{name}: battery {b['status']}" + (f" ({b['pct']} %)" if b.get("pct") is not None else ""))
+
     def _drop_link(self, kind: str) -> None:
         """Stop the current link for this kind, on whichever radio it runs."""
+        self.battery.pop(kind, None)
         if self._radio and kind in ("hr", "power"):
             self._radio.set(kind, None)
             self._decoders.pop(kind, None)
@@ -689,6 +740,7 @@ class DeviceHub:
         self._tclient = c
         await c.connect()
         proto = self._trainer_protocol(c)
+        await self._ble_battery("trainer", c)
         if proto != "ftms":
             return await self._connect_legacy(c, proto)
         self.tproto = "ftms"
@@ -963,6 +1015,7 @@ class DeviceHub:
             raise HRNotReady(f"strap found, waiting for heartbeat ({e})") from None
         self.hr_connected = True
         self.hr_state = "connected"
+        await self._ble_battery("hr", c)
         if self.mode != "sim":
             self.r.hr_src = name
         self.log(f"HR connected: {name}")
@@ -1022,6 +1075,7 @@ class DeviceHub:
 
         await c.start_notify(ftms.CPS_MEASUREMENT, on_power)
         self.power_state = "connected"
+        await self._ble_battery("power", c)
         self.log(f"power meter connected: {self.power.get('name')}")
 
     # ---------- ANT+ ----------
@@ -1051,6 +1105,13 @@ class DeviceHub:
         dec = self._decoders.get(kind)
         if dec is None or not self._wanted.get(kind):
             return
+        info = getattr(self, kind) or {}
+        common = antp.common_page(antp.DEVICE_TYPES[kind], page)
+        if "maker" in common and self.makers.get(info.get("address")) != common["maker"] and info.get("address"):
+            self.makers[info["address"]] = common["maker"]
+            self._save()
+        if "battery" in common:
+            self._set_battery(kind, common["battery"])
         vals = dec.feed(page, now)
         cal = vals.pop("calibration", None)
         if cal is not None:

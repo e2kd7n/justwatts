@@ -414,8 +414,25 @@ const SENS_PILL = { trainer: '#tTxt', hr: '#hTxt', power: '#pmTxt' };  // the se
 const SENS_SEL = { power: '#srcPower', cadence: '#srcCadence', hr: '#srcHr' };
 let sensKind = null;
 let simW = 200;  // the simulated trainer's power until the server reports one
+// battery: shown in a device's Options panel only; a low one gets one warning per device and level
+const batWarned = new Set();
+function batAdvice(b) {
+  const coin = b.pct == null;  // ANT+ devices (coin cells, mostly) report a state, Bluetooth ones a percentage
+  return b.status === 'critical' ? (coin ? 'Replace the battery now: readings may stop.' : 'Charge it now: it may switch off soon.')
+    : b.status === 'low' ? (coin ? 'Replace the battery soon.' : 'Charge it soon.') : 'As the device last reported it.';
+}
+function warnBatteries(d) {
+  for (const [k, b] of Object.entries(d.battery || {})) {
+    if (b.status !== 'low' && b.status !== 'critical') continue;
+    const name = { trainer: d.trainer_name, hr: d.hr_name, power: d.power_name }[k] || k, key = k + ':' + name + ':' + b.status;
+    if (batWarned.has(key)) continue;
+    batWarned.add(key);
+    toast(name + ': battery ' + b.status + '. ' + batAdvice(b));
+  }
+}
 function setStatus() {
   const d = S?.devices || {}, mode = d.trainer || 'none';
+  warnBatteries(d);
   $('#tTxt').title = mode !== 'ble' ? '' : d.trainer_control === false ? 'This trainer has no FTMS, Wahoo or Tacx control: it reports power, but ERG, grade and level do nothing'
     : { ftms: 'Controlled over FTMS', wahoo: 'Controlled with Wahoo\'s own protocol (no FTMS)', fec: 'Controlled with Tacx FE-C over Bluetooth (no FTMS)' }[d.trainer_protocol] || '';
   const again = d.reconnect?.trainer;  // web: after a reload the browser needs one click to reconnect
@@ -601,7 +618,9 @@ function renderSensor(d) {
     ? `<div class="srow"><span class="sl">Zero offset<small>Unclip, crank arms still, no foot on the pedals</small></span><span class="sc"><button id="sensCal"${d.power_state === 'connected' ? '' : ' disabled'}>Calibrate</button></span></div>` : '';
   const box = $('#sensBody'), focus = document.activeElement?.id;
   if (/^sens-/.test(document.activeElement?.id || '')) return;  // never redraw under an open picker
-  box.innerHTML = nameRow + '<div class="hint">Which device each reading is shown and recorded from. Auto picks the best one sending and falls back if it goes quiet.</div>' + rows + cal;
+  const bat = d.battery?.[k], batRow = bat ? '<div class="srow"><span class="sl">Battery<small>' + esc(batAdvice(bat)) + '</small></span><span class="sc"><span class="bat ' + esc(bat.status || '') + '">'
+    + esc([bat.pct != null ? bat.pct + ' %' : '', bat.volts != null ? bat.volts.toFixed(2) + ' V' : '', bat.status || ''].filter(Boolean).join(' · ')) + '</span></span></div>' : '';
+  box.innerHTML = nameRow + batRow + '<div class="hint">Which device each reading is shown and recorded from. Auto picks the best one sending and falls back if it goes quiet.</div>' + rows + cal;
   const saveName = () => apiJson('/api/devices', { action: 'rename', kind: k, name: $('#sens-name').value })
     .then(j => { S.devices = j; toast($('#sens-name').value.trim() ? 'Renamed' : 'Device name restored'); $('#sens-name').blur?.(); setStatus(); }).catch(e => toast(e.message));
   $('#sensNameSave').onclick = saveName;

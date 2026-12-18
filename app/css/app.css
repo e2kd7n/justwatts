@@ -933,3 +933,4 @@ html:fullscreen body:has(#v-ride.on){--hh:0px}
 .srctab td.use{color:var(--acc);font-weight:600}
 .srctab td.use::after{content:' \2713'}
 .srctab td.off{color:var(--faint)}
+.bat{font-variant-numeric:tabular-nums}.bat.low{color:var(--warn)}.bat.critical{color:var(--bad)}
