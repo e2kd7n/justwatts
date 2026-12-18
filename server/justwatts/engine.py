@@ -310,13 +310,14 @@ class RideEngine:
 
     # ---------- ERG guard ----------
     ERG_LIGHT = 3.0  # resistance level (of 25) while ERG has let go or the ride is paused
-    RAMP_S = 5.0  # easing back in to the target
+    RAMP_S = 3.0  # easing back in to the target (skipped when the rider is already there)
+    RELEASE_S, RESUME_S = 2.0, 1.0  # how long cadence stays under / over the thresholds first
     LEAD_DEFAULT, LEAD_MAX = 3.0, 6.0
 
     @staticmethod
     def _erg_fresh() -> dict:
         return {"low": 0.0, "high": 0.0, "released": False, "ramp": None, "cad_seen": None, "last_w": None,
-                "settle": None, "near": 0}
+                "settle": None, "near": 0, "armed": False}
 
     def _erg_cfg(self) -> tuple[bool, int, int]:
         s = self.settings() or {}
@@ -367,6 +368,8 @@ class RideEngine:
                 ahead = self.cur_target(r.el + lead)
                 w = ahead if ahead is not None else w
         ramp = self._erg["ramp"]
+        if ramp and w is not None and ramp[1] >= w:
+            self._erg["ramp"] = ramp = None  # already at or above the target: take it straight away
         if ramp and w is not None:
             f = (self.clock() - ramp[0]) / self.RAMP_S
             if f >= 1:
@@ -386,20 +389,22 @@ class RideEngine:
         if g["released"] and (not on or not erg):
             g["released"] = False
             self.notice = None
+        if d.cadence >= hi:
+            g["armed"] = True  # starting up from a stop is slow pedalling too: count it only once up to speed
         if not (on and erg and has_cad) or r.paused:
             g["low"] = g["high"] = 0.0
         elif not g["released"]:
             # 0 rpm with power going in is a cadence sensor dropping out, not grinding (stopping pauses the ride)
-            g["low"] = g["low"] + dt if 0 < d.cadence < lo else 0.0
-            if g["low"] >= 3:
+            g["low"] = g["low"] + dt if g["armed"] and 0 < d.cadence < lo else 0.0
+            if g["low"] >= self.RELEASE_S:
                 g.update(released=True, low=0.0, ramp=None, settle=None)
                 self.log_event(f"ERG RELEASED at T+{E.fmt_t(r.el)}: cadence {round(d.cadence)} rpm under {lo}")
                 self.notice = f"ERG let go: cadence under {lo} rpm. Spin up past {hi} rpm to take the target back."
         else:
             g["high"] = g["high"] + dt if d.cadence >= hi else 0.0
-            if g["high"] >= 2:
+            if g["high"] >= self.RESUME_S:
                 g.update(released=False, high=0.0, ramp=(now, _mean(self.p_hist) or 0.0))
-                self.log_event(f"ERG BACK at T+{E.fmt_t(r.el)}, easing in over {self.RAMP_S:.0f} s")
+                self.log_event(f"ERG BACK at T+{E.fmt_t(r.el)}")
                 self.notice = None
         # settle time: from a new target going out to the power holding near it for two ticks
         st = g["settle"]
@@ -985,7 +990,7 @@ class RideEngine:
                 if r.paused != r.pp:
                     r.pp = r.paused
                     if not r.paused and h.mode == "ble":
-                        self._erg["ramp"] = (now, 0.0)  # ease back in from a pause
+                        self._erg.update(ramp=(now, 0.0), armed=False)  # ease back in from a pause
                     self.log_event(("PAUSED (stopped pedaling)" if r.auto else "PAUSED") if r.paused else "RESUMED")
                 if h.mode == "ble":
                     self._erg_guard(dt)

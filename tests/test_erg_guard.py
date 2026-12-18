@@ -55,17 +55,34 @@ def rig(tmp_path):
 def test_low_cadence_lets_go_and_eases_back_in(rig):
     rig.ride("20m 100%")
     assert rig.tick(5) == {"k": "erg", "w": 200}
-    rig.tick(2, cadence=50)
-    assert rig.hub.sent[-1]["k"] == "erg"  # two seconds low: still holding
-    assert rig.tick(1, cadence=50) == {"k": "res", "r": RideEngine.ERG_LIGHT}  # three: let go
+    rig.tick(1, cadence=50)
+    assert rig.hub.sent[-1]["k"] == "erg"  # one second low: still holding
+    assert rig.tick(1, cadence=50) == {"k": "res", "r": RideEngine.ERG_LIGHT}  # two: let go
     assert rig.e.state({})["ride"]["erg_released"] and "spin up" in (rig.e.notice or "").lower()
     assert any("ERG RELEASED" in x for x in rig.events)
-    rig.tick(1, cadence=75, power=120)
-    assert rig.hub.sent[-1]["k"] == "res"  # one second back up: not yet
+    rig.tick(1, cadence=65, power=120)
+    assert rig.hub.sent[-1]["k"] == "res"  # under 70: not yet
     first = rig.tick(1, cadence=75, power=120)
-    assert first["k"] == "erg" and 120 <= first["w"] < 200  # eased in from what the rider was doing
-    ws = [rig.tick(1, power=150)["w"] for _ in range(6)]
+    assert first["k"] == "erg" and 120 <= first["w"] < 200  # one second over 70: eased in from the rider's power
+    ws = [rig.tick(1, power=150)["w"] for _ in range(4)]
     assert ws == sorted(ws) and ws[-1] == 200 and not rig.e.state({})["ride"]["erg_released"]
+
+
+def test_already_at_the_target_takes_it_straight_back(rig):
+    rig.ride("20m 100%")
+    rig.tick(5)
+    rig.tick(2, cadence=50)
+    assert rig.tick(1, cadence=80, power=260) == {"k": "erg", "w": 200}  # no easing in from above
+
+
+def test_spinning_up_from_a_start_is_not_grinding(rig):
+    """Seen on a real ride: 12-36 rpm while getting going from a stop released ERG before the rider was up to
+    speed. Slow cadence counts only once cadence has reached the take-back cadence since starting or resuming."""
+    rig.ride("20m 100%")
+    assert rig.tick(8, cadence=30, power=120) == {"k": "erg", "w": 200}
+    assert not rig.e.state({})["ride"]["erg_released"]
+    rig.tick(2, cadence=80)
+    assert rig.tick(2, cadence=50)["k"] == "res"  # up to speed once: now slow pedalling lets go
 
 
 def test_no_release_without_a_cadence_source_or_when_switched_off(tmp_path):
