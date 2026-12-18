@@ -23,6 +23,7 @@ os.environ["JUSTWATTS_GARMIN_TOKENS"] = str(_SCRATCH / "no-garmin")
 os.environ.pop("JUSTWATTS_TOKEN", None)
 os.environ["JUSTWATTS_GARMIN"] = "off"  # tests must never reach a real Garmin account
 os.environ["JUSTWATTS_BLE"] = "off"     # ...or real Bluetooth hardware
+os.environ["JUSTWATTS_ANT"] = "off"     # ...or a real ANT+ USB stick
 
 from justwatts.client import Client  # noqa: E402
 from justwatts.config import Config  # noqa: E402

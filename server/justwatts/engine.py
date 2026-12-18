@@ -65,6 +65,9 @@ class Ride:
         self.prof: list | None = None
         self.sg: float | None = None
         self.st = -1e9
+        # which device each reading was recorded from: {"cadence": ["power2max (ANT+)"], ...} in order of use
+        self.sensors: dict[str, list[str]] = {}
+        self.sensors_now: dict[str, str | None] = {}
 
     def set_course(self, c: dict | None) -> None:
         self.course = c
@@ -109,7 +112,7 @@ class Ride:
         return {"id": self.id, "name": self.name, "text": self.text, "steps": self.plain_steps(), "test": self.test, "ftp": self.ftp,
                 "events": self.events, "overtime": self.overtime, "start": self.start_ts, "samples": self.samples, "el": self.el, "k": self.k, "jr": self.jr,
                 "ov": {str(k): v for k, v in self.ov.items()}, "source": "server",
-                "course": self.course, "cs": self.cs}
+                "course": self.course, "cs": self.cs, "sensors": self.sensors}
 
 
 class RideEngine:
@@ -248,6 +251,7 @@ class RideEngine:
             r.jr = {**r.jr, **(cur.get("jr") or {})}
             r.start_ts = cur.get("start")
             r.events = cur.get("events") or []
+            r.sensors = cur.get("sensors") or {}
             r.overtime = bool(cur.get("overtime"))
             r.ov = {int(k): v for k, v in (cur.get("ov") or {}).items()}
             if cur.get("course"):
@@ -811,6 +815,8 @@ class RideEngine:
                 dt = min(5.0, now - self._last_tick)
             self._last_tick = now
             h, d = self.hub, self.hub.r
+            if hasattr(h, "refresh"):
+                h.refresh()  # a power meter or strap that went quiet hands its reading over
             if h.mode == "sim":
                 self._sim_step()
             elif now - d.last > 3:
@@ -903,6 +909,23 @@ class RideEngine:
             self.log_event(f"COURSE DONE at T+{E.fmt_t(r.el)}, riding on until End")
             self.notice = "Course done. Keep riding or press End ride."
 
+    def _note_sensors(self) -> None:
+        """Remember (and log once) which device each recorded reading comes from."""
+        r, used = self.ride, getattr(self.hub, "used", None)
+        if not used or not hasattr(self.hub, "source_name"):
+            return
+        now = {f: self.hub.source_name(sid) if sid else None for f, sid in used.items()}
+        if self.hub.mode == "sim":
+            now = {f: "Simulated" for f in used}
+        changed = [f for f in now if now[f] != r.sensors_now.get(f)]
+        r.sensors_now = now
+        for f in changed:
+            if now[f] and now[f] not in r.sensors.setdefault(f, []):
+                r.sensors[f].append(now[f])
+        moved = [f"{f} {now[f] or 'none'}" for f in changed if now[f] or r.sensors.get(f)]
+        if moved:
+            self.log_event("SENSORS " + ", ".join(moved))
+
     def _hr_now(self) -> int:
         d = self.hub.r
         return d.hr if d.hr and self.clock() - d.hr_last < 5 else 0
@@ -923,6 +946,7 @@ class RideEngine:
         return ts
 
     def _record(self):
+        self._note_sensors()
         r, d = self.ride, self.hub.r
         x = [self._timestamp(r), round(r.el, 1), round(d.power), round(d.cadence), self._hr_now(),
              round(d.speed, 2), self.cur_target() or 0]

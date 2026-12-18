@@ -407,11 +407,15 @@ class Handler(SimpleHTTPRequestHandler):
     def devices(self, body: dict):
         hub = self.server.hub
         action, kind = body.get("action"), body.get("kind", "trainer")
-        if kind not in ("trainer", "hr", "shifter"):
-            return self.send_json(400, {"error": "kind must be trainer, hr or shifter"})
+        if kind not in ("trainer", "hr", "shifter", "power"):
+            return self.send_json(400, {"error": "kind must be trainer, hr, shifter or power"})
         try:
             if action == "scan":
-                return self.send_json(200, {"devices": hub.scan(kind, float(body.get("timeout", 5)))})
+                found = hub.scan(kind, float(body.get("timeout", 5)))
+                return self.send_json(200, {"devices": found, "warnings": getattr(hub, "scan_errors", [])})
+            if action == "calibrate":
+                hub.calibrate()
+                return self.send_json(200, hub.status())
             if action == "connect":
                 hub.connect(kind, str(body["address"]), body.get("name"))
             elif action == "disconnect":
@@ -419,7 +423,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "sim":
                 hub.set_sim(bool(body.get("on", "power" in body or hub.mode != "sim")), body["power"] if "power" in body else ...)
             else:
-                return self.send_json(400, {"error": "action must be scan, connect, disconnect or sim"})
+                return self.send_json(400, {"error": "action must be scan, connect, disconnect, calibrate or sim"})
         except (RuntimeError, KeyError, TimeoutError) as e:
             return self.send_json(503, {"error": str(e) or type(e).__name__})
         except Exception as e:  # noqa: BLE001 - BLE stack errors
@@ -562,7 +566,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 SETTINGS_DEFAULTS = {"ftp": 200, "weight": 0, "beeps": True, "autoGarmin": False, "hrZones": None, "hrMax": None,
                      "hrZonesSrc": None, "cadRange": [85, 95], "afterWorkout": "grade0", "ftpSrc": None, "profileImported": False,
-                     "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True}
+                     "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True,
+                     "src": {"power": "auto", "cadence": "auto", "hr": "auto"}}
 
 
 class AppServer(ThreadingHTTPServer):
@@ -585,7 +590,8 @@ class AppServer(ThreadingHTTPServer):
         self.settings_lock = threading.Lock()
         self.settings = self._load_settings()
         self.hub = hub or DeviceHub(cfg.data / "devices.json", ble_enabled=cfg.ble_enabled,
-                                    log=(lambda m: None) if quiet else (lambda m: print("ble:", m, flush=True)))
+                                    log=(lambda m: None) if quiet else (lambda m: print("devices:", m, flush=True)))
+        self.hub.settings = lambda: self.settings  # the rider's source picks (settings `src`)
         cfg.live_dir  # moves the ride in progress from an older data layout before the engine resumes it
         self.engine = RideEngine(self.hub, cfg.data, self.log_event, lambda: self.settings)
         self.engine.on_finish = self._after_finish
@@ -691,6 +697,11 @@ class AppServer(ThreadingHTTPServer):
                     continue
                 if k == "cadOn" and not isinstance(v, bool):
                     continue
+                if k == "src":  # which device each reading comes from: auto, or one source per reading
+                    if not isinstance(v, dict):
+                        continue
+                    ok = {"power": ("auto", "trainer", "power"), "cadence": ("auto", "trainer", "power"), "hr": ("auto", "hr", "trainer")}
+                    v = {f: v.get(f) if v.get(f) in allowed else (new.get("src") or {}).get(f, "auto") for f, allowed in ok.items()}
                 if k == "hrZonesSrc" and v not in (None, "default", "manual", "garmin"):
                     continue
                 if k == "shareBaseUrl" and not (isinstance(v, str) and (v == "" or re.match(r"https?://", v))):

@@ -13,6 +13,8 @@ INDOOR_BIKE_DATA = uuid16(0x2AD2)
 CONTROL_POINT = uuid16(0x2AD9)
 HR_SERVICE = uuid16(0x180D)
 HR_MEASUREMENT = uuid16(0x2A37)
+CPS_SERVICE = uuid16(0x1818)         # Cycling Power: a Bluetooth power meter
+CPS_MEASUREMENT = uuid16(0x2A63)
 
 OP_REQUEST_CONTROL = 0x00
 OP_START = 0x07
@@ -133,6 +135,52 @@ def parse_indoor_bike_data(data: bytes) -> dict:
         out["hr"] = v[i]
         i += 1
     return out
+
+
+def parse_cycling_power(data: bytes) -> dict:
+    """Cycling Power Measurement (0x2A63) -> {power, crank?: (cumulative revolutions, last event time 1/1024 s)}."""
+    v = bytes(data)
+    f = struct.unpack_from("<H", v, 0)[0]
+    out: dict = {"power": max(0, struct.unpack_from("<h", v, 2)[0])}
+    i = 4
+    if f & 1:
+        i += 1  # pedal power balance
+    if f & 4:
+        i += 2  # accumulated torque
+    if f & 16:
+        i += 6  # wheel revolutions (u32) and last wheel event time (u16)
+    if f & 32 and len(v) >= i + 4:
+        out["crank"] = struct.unpack_from("<HH", v, i)
+    return out
+
+
+class CrankCadence:
+    """Cadence from cumulative crank revolutions and the last crank event time (1/1024 s), both rolling over
+    at 65536. Notifications repeat the same event while the crank is still: after COAST_S that reads 0."""
+    COAST_S = 2.0
+
+    def __init__(self):
+        self.prev: tuple[int, int] | None = None
+        self.moved = 0.0
+        self.rpm = 0
+
+    def feed(self, revs: int, t1024: int, now: float) -> int | None:
+        prev = self.prev
+        if prev is None:
+            self.prev, self.moved = (revs, t1024), now
+            return None
+        dr, dt = (revs - prev[0]) & 0xFFFF, (t1024 - prev[1]) & 0xFFFF
+        if dr == 0 or dt == 0:
+            if now - self.moved > self.COAST_S:
+                self.rpm = 0
+                return 0
+            return None
+        self.prev, self.moved = (revs, t1024), now
+        rpm = round(60 * dr * 1024 / dt)
+        if rpm > 250:  # a gap long enough to roll the event time over: skip this one
+            return None
+        self.rpm = rpm
+        return rpm
 
 
 def parse_hr_measurement(data: bytes) -> int:
