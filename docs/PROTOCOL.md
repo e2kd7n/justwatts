@@ -270,6 +270,8 @@ else Cycling Power alone (power, cadence and speed, no control). `devices.traine
   `46 <u16 (grade/100 + 1) x 32768>`. Virtual gears scale grade, Crr and Cw as for FTMS. After a simulation
   setup the grade waits (up to 1 s) for its answer `01 43`: a 2015 KICKR refused a grade sent straight after
   it as busy (GATT error `0x80`).
+- Smart bikes (KICKR Bike, Tacx Neo Bike, Stages SB20) ride as trainers over FTMS or FE-C; the scan notes
+  "smart bike (untested)". Their own shift buttons aren't read (the Zwift Ride's are, as shifters).
 
 ## ERG guard (local app)
 
