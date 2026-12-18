@@ -94,6 +94,10 @@ $('#sens-cadence').onchange({ target: $('#sens-cadence') });
 await until(() => dev().sources.pick.cadence === 'trainer', 'pick saved from the panel');
 $('#sensDone').onclick();
 out.closed = !$('#sensModal').classList.contains('on');
+$('#btnTrainer').onclick();  // the trainer's panel: spin-down, step by step
+await until(() => $('#sensModal').classList.contains('on') && $('#sensBody').innerHTML.includes('Spin-down'), 'trainer panel');
+out.tpanel = $('#sensBody').innerHTML;
+$('#sensDone').onclick();
 $('#srcCadence').value = 'power';
 $('#srcCadence').onchange({ target: $('#srcCadence') });
 await until(() => dev().sources.pick.cadence === 'power', 'pick back');

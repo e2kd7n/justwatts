@@ -414,6 +414,25 @@ const SENS_PILL = { trainer: '#tTxt', hr: '#hTxt', power: '#pmTxt' };  // the se
 const SENS_SEL = { power: '#srcPower', cadence: '#srcCadence', hr: '#srcHr' };
 let sensKind = null;
 let simW = 200;  // the simulated trainer's power until the server reports one
+// trainer spin-down: what to do now, step by step (FTMS and Tacx FE-C trainers; not a KICKR without FTMS yet)
+function spinRow(d) {
+  const sd = d.spindown, proto = d.trainer_protocol, kmh = v => settings.units === 'metric' ? Math.round(v) + ' km/h' : Math.round(v / 1.609) + ' mph';
+  const band = sd?.target_kmh ? (sd.target_kmh[0] === sd.target_kmh[1] ? kmh(sd.target_kmh[0]) : kmh(sd.target_kmh[0]) + ' to ' + kmh(sd.target_kmh[1])) : 'about ' + kmh(35);
+  const steps = {
+    starting: 'Asking the trainer…',
+    speed_up: 'Pedal up to ' + band + ' and hold it until it says coast.',
+    coast: 'Stop pedalling now and let the flywheel spin down by itself.',
+    done: 'Done' + (sd?.time_ms ? ' (' + (sd.time_ms / 1000).toFixed(1) + ' s spin-down)' : '') + '. Targets are back on.',
+    failed: 'Didn\'t finish' + (sd?.why ? ': ' + sd.why : '') + '. Try again after a few minutes of riding.',
+  };
+  const busy = sd && ['starting', 'speed_up', 'coast'].includes(sd.state);
+  const note = proto === 'wahoo' ? 'Not here yet for a KICKR without FTMS: Wahoo hasn\'t published how. Use the Wahoo app or an ELEMNT, BOLT or ROAM.'
+    : proto === 'cps' || d.trainer_control === false ? 'This trainer can\'t be controlled, so it can\'t spin down from here.'
+    : sd ? steps[sd.state] || '' : 'Warm up for 10 minutes first. ERG and grade pause while it runs.';
+  const can = proto === 'ftms' || proto === 'fec';
+  return '<div class="srow"><span class="sl">Spin-down<small>' + esc(note) + '</small></span><span class="sc">'
+    + (can ? '<button id="sensSpin"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Running…' : sd ? 'Again' : 'Start') + '</button>' : '') + '</span></div>';
+}
 // battery: shown in a device's Options panel only; a low one gets one warning per device and level
 const batWarned = new Set();
 function batAdvice(b) {
@@ -620,7 +639,10 @@ function renderSensor(d) {
   if (/^sens-/.test(document.activeElement?.id || '')) return;  // never redraw under an open picker
   const bat = d.battery?.[k], batRow = bat ? '<div class="srow"><span class="sl">Battery<small>' + esc(batAdvice(bat)) + '</small></span><span class="sc"><span class="bat ' + esc(bat.status || '') + '">'
     + esc([bat.pct != null ? bat.pct + ' %' : '', bat.volts != null ? bat.volts.toFixed(2) + ' V' : '', bat.status || ''].filter(Boolean).join(' · ')) + '</span></span></div>' : '';
-  box.innerHTML = nameRow + batRow + '<div class="hint">Which device each reading is shown and recorded from. Auto picks the best one sending and falls back if it goes quiet.</div>' + rows + cal;
+  const spin = k === 'trainer' && d.trainer === 'ble' && !WEB ? spinRow(d) : '';
+  box.innerHTML = nameRow + batRow + '<div class="hint">Which device each reading is shown and recorded from. Auto picks the best one sending and falls back if it goes quiet.</div>' + rows + cal + spin;
+  if ($('#sensSpin')) $('#sensSpin').onclick = () => apiJson('/api/devices', { action: 'spindown', kind: 'trainer' })
+    .then(j => { S.devices = j; renderSensor(j); }).catch(e => toast(e.message));
   const saveName = () => apiJson('/api/devices', { action: 'rename', kind: k, name: $('#sens-name').value })
     .then(j => { S.devices = j; toast($('#sens-name').value.trim() ? 'Renamed' : 'Device name restored'); $('#sens-name').blur?.(); setStatus(); }).catch(e => toast(e.message));
   $('#sensNameSave').onclick = saveName;

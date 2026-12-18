@@ -78,3 +78,4 @@ def test_sensors_on_the_page(node, rig):  # noqa: F811
     # battery: in the panel only, with what to do about it
     assert "Battery" in pn["body"] and "2.60 V · low" in pn["body"] and "Replace the battery soon." in pn["body"]
     assert "Battery" not in f["pmMeta"]
+    assert "Spin-down" in out["tpanel"] and "Warm up for 10 minutes" in out["tpanel"] and 'id="sensSpin"' in out["tpanel"]

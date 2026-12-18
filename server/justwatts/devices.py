@@ -105,6 +105,7 @@ class DeviceHub:
         self._decoders: dict[str, Any] = {}
         self._crank = ftms.CrankCadence()
         self.calibration: dict | None = None  # last power meter zero offset request and its answer
+        self.spindown: dict | None = None  # trainer spin-down: {"state", "target_kmh"?, "time_ms"?, "at"}
         self.tproto: str | None = None  # trainer protocol: ftms | wahoo (KICKR before FTMS) | cps (power only, no control)
         self._wahoo_rider: bytes | None = None  # last simulation setup sent to a Wahoo trainer
         self._wahoo_wait: tuple[int, asyncio.Future] | None = None  # (opcode, its answer) while a command must settle first
@@ -247,7 +248,7 @@ class DeviceHub:
                 "power_name": (self.power or {}).get("name") if self._wanted["power"] else None,
                 "power_state": self.power_state if self._wanted["power"] else None,
                 "power_transport": self._transport(self.power) if self._wanted["power"] else None,
-                "sources": self.sources(), "calibration": self.calibration,
+                "sources": self.sources(), "calibration": self.calibration, "spindown": self.spindown,
                 "battery": {k: v for k, v in self.battery.items() if self._wanted.get(k)},
                 "device_names": {k: (getattr(self, k) or {}).get("device_name") or (getattr(self, k) or {}).get("name")
                                  for k in KINDS if self._wanted[k] and getattr(self, k)},
@@ -541,6 +542,61 @@ class DeviceHub:
         self._ant().send_ack("power", antp.calibration_request())
         return self.calibration
 
+    SPIN_UNSUPPORTED = {
+        "wahoo": "Spin-down on a KICKR without FTMS isn't supported here yet: Wahoo's own protocol for it isn't "
+                 "public. Use the Wahoo app or an ELEMNT/BOLT/ROAM for now.",
+        "cps": "This trainer has no control, so it can't be asked for a spin-down.",
+    }
+
+    def start_spindown(self) -> dict:
+        """Ask the trainer for a spin-down calibration (FTMS or Tacx FE-C). Progress shows in status()['spindown']."""
+        if self.mode != "ble" or not self.trainer:
+            raise RuntimeError("Connect the trainer first")
+        why = self.SPIN_UNSUPPORTED.get(self.tproto or "")
+        if why:
+            raise RuntimeError(why)
+        self.spindown = {"state": "starting", "at": time.time()}
+        self.log(f"spin-down requested ({self.tproto})")
+
+        async def go():
+            if self.tproto == "fec":
+                c = self._tclient
+                await asyncio.wait_for(c.write_gatt_char(ftms.TACX_RX, ftms.fec_spin_down(), response=False), 5)
+                if self.spindown and self.spindown["state"] == "starting":
+                    self._spin_update({"state": "speed_up"})
+            elif not await self._cp(ftms.cp_spin_down()):
+                self._spin_update({"state": "failed", "why": "the trainer didn't accept the request"})
+            elif self.spindown and self.spindown["state"] == "starting":
+                self._spin_update({"state": "speed_up"})
+        try:
+            self._run(go(), 10)
+        except Exception as e:  # noqa: BLE001
+            self._spin_update({"state": "failed", "why": str(e)})
+        return self.spindown
+
+    SPIN_TIMEOUT_S = 120
+
+    def spinning(self) -> bool:
+        sd = self.spindown
+        if not sd or sd.get("state") not in ("starting", "speed_up", "coast"):
+            return False
+        if time.time() - sd.get("at", 0) > self.SPIN_TIMEOUT_S:
+            self._spin_update({"state": "failed", "why": "no answer from the trainer"})
+            return False
+        return True
+
+    def _spin_update(self, d: dict) -> None:
+        if not d or not self.spindown:
+            return
+        before = self.spindown.get("state")
+        self.spindown = {**self.spindown, **d, "at": time.time()}
+        if d.get("state") in ("done", "failed") and before != d["state"]:
+            self.log(f"spin-down {d['state']}" + (f" ({d['time_ms']} ms)" if d.get("time_ms") else "") +
+                     (f": {d['why']}" if d.get("why") else ""))
+            self._sent = None  # the trainer left its mode for the spin-down: send the target again
+            if self._loop and self.mode == "ble":
+                self._loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._pump()))
+
     @staticmethod
     def _is_ant(info: dict | None) -> bool:
         return bool(info) and (info.get("transport") == "ant" or str(info.get("address", "")).startswith("ant:"))
@@ -763,6 +819,10 @@ class DeviceHub:
 
         await c.start_notify(ftms.INDOOR_BIKE_DATA, on_data)
         await c.start_notify(ftms.CONTROL_POINT, on_cp)
+        try:  # spin-down progress (and other machine status); optional
+            await c.start_notify(ftms.FM_STATUS, lambda _s, d: c is self._tclient and self._spin_update(ftms.parse_fm_status(bytes(d))))
+        except Exception:  # noqa: BLE001
+            pass
         if not await self._cp(ftms.cp_request_control()):
             raise RuntimeError("trainer refused control")
         await self._cp(ftms.cp_start())
@@ -829,7 +889,10 @@ class DeviceHub:
                     return
                 for mid, p in parser.feed(bytes(data)):
                     if mid in (antp.MSG_BROADCAST, antp.MSG_ACKNOWLEDGED) and len(p) >= 9:
-                        d = ftms.parse_fec_page(bytes(p[1:9]))
+                        pg = bytes(p[1:9])
+                        if self.spindown and pg[0] in (0x01, 0x02):
+                            self._spin_update(ftms.parse_fec_calibration(pg))
+                        d = ftms.parse_fec_page(pg)
                         vals = {"power": d.get("power"), "cadence": d.get("cadence"), "speed": d.get("speed_kmh"), "hr": d.get("hr")}
                         vals = {k: v for k, v in vals.items() if v is not None}
                         if vals:
@@ -936,6 +999,8 @@ class DeviceHub:
         """Response indication: 0x80, request opcode, result (0x01 success)."""
         if len(v) < 3 or v[0] != ftms.OP_RESPONSE:
             return
+        if v[1] == ftms.OP_SPIN_DOWN and self.spindown:
+            self._spin_update(ftms.parse_spin_response(v) if v[2] == 0x01 else {"state": "failed", "why": f"result {v[2]}"})
         pend = self._cp_pending
         if pend and pend[0] == v[1]:
             pend[2][0] = v[2]
@@ -1201,8 +1266,8 @@ class DeviceHub:
 
     async def _pump(self) -> None:
         """Send the latest wanted target (coalesced). Only a confirmed write counts as sent."""
-        if self._busy or self.mode != "ble" or not self._want:
-            return
+        if self._busy or self.mode != "ble" or not self._want or self.spinning():
+            return  # (no targets during a spin-down: any command would end it)
         key = self._key()
         if key == self._sent:
             if self.clock() - self._sent_at < self.reassert_s:

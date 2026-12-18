@@ -386,3 +386,52 @@ def parse_fec_page(page: bytes) -> dict:
         if page[6] not in (0, 0xFF):
             out["hr"] = page[6]
     return out
+
+
+# ---------- spin-down calibration ----------
+FM_STATUS = uuid16(0x2ADA)  # Fitness Machine Status: spin-down progress comes here
+OP_SPIN_DOWN = 0x13
+SPIN_STATUS = {1: "speed_up", 2: "done", 3: "failed", 4: "coast"}  # FTMS spin down status (0x14) values
+
+
+def cp_spin_down() -> bytes:
+    """Spin Down Control: start."""
+    return bytes([OP_SPIN_DOWN, 0x01])
+
+
+def parse_spin_response(v: bytes) -> dict:
+    """The control point's answer to a spin-down start: the speed band to reach (0.01 km/h units)."""
+    if len(v) >= 7 and v[0] == OP_RESPONSE and v[1] == OP_SPIN_DOWN and v[2] == 0x01:
+        return {"target_kmh": [round((v[3] | v[4] << 8) / 100, 1), round((v[5] | v[6] << 8) / 100, 1)]}
+    return {}
+
+
+def parse_fm_status(v: bytes) -> dict:
+    """Fitness Machine Status: spin-down progress (op 0x14) -> {"state": ...}; anything else {}."""
+    if len(v) >= 2 and v[0] == 0x14 and v[1] in SPIN_STATUS:
+        return {"state": SPIN_STATUS[v[1]]}
+    return {}
+
+
+def fec_spin_down() -> bytes:
+    """FE-C calibration request (page 0x01) asking for a spin-down."""
+    return _fec_frame([0x01, 0x80, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
+
+
+def parse_fec_calibration(page: bytes) -> dict:
+    """FE-C calibration pages: 0x02 in progress (speed condition, target speed), 0x01 the result."""
+    if len(page) < 8:
+        return {}
+    if page[0] == 0x02 and page[1] & 0x80:
+        cond = page[3] >> 6
+        out = {"state": "speed_up" if cond in (0, 1) else "coast"}
+        ts = page[4] | page[5] << 8
+        if ts != 0xFFFF:
+            out["target_kmh"] = [round(ts / 1000 * 3.6, 1)] * 2
+        return out
+    if page[0] == 0x01:
+        t = page[6] | page[7] << 8
+        ok = bool(page[1] & 0x80) and t not in (0, 0xFFFF)
+        return {"state": "done" if ok else "failed", **({"time_ms": t} if ok else {})}
+    return {}
+
