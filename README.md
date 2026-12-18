@@ -109,6 +109,8 @@ their targets.
 |---|---|
 | Smart trainers with Bluetooth FTMS (service `0x1826`) | ERG, grade simulation, resistance level |
 | Tested | Zwift Hub (server Bluetooth, survives page reloads) |
+| Wahoo KICKR without FTMS (2014-2016, older firmware) | Local app: ERG, grade and level through Wahoo's own control in the Cycling Power service. Untested on hardware |
+| Trainers with only Cycling Power `0x1818` | Local app: power (and cadence, speed if sent); no control |
 | HR straps, Bluetooth Heart Rate service `0x180D` | Yes; trainer-relayed HR is used if no strap. Straps that hide the HR service until they feel a heartbeat (seen on a Wahoo TRACKR) show "waiting for heartbeat" and connect once you wet the contacts. |
 | Power meters | Bluetooth Cycling Power `0x1818`, or ANT+ through a USB stick (local app). Power and cadence |
 | ANT+ (local app, `pip install -e ".[ant]"`) | Power meters and HR straps through a Garmin/Dynastream USB stick. See [docs/ANT.md](docs/ANT.md) |

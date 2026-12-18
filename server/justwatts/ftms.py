@@ -15,6 +15,10 @@ HR_SERVICE = uuid16(0x180D)
 HR_MEASUREMENT = uuid16(0x2A37)
 CPS_SERVICE = uuid16(0x1818)         # Cycling Power: a Bluetooth power meter
 CPS_MEASUREMENT = uuid16(0x2A63)
+# Wahoo KICKR before FTMS (2014-2016 and older firmware): Wahoo's own trainer control characteristic inside the
+# Cycling Power service. Written with response, answers by indication. Encodings as GoldenCheetah's BT40Device.
+WAHOO_TRAINER = "a026e005-0a7d-4ab3-97fa-f1500f9feb8b"
+WAHOO_UNLOCK = bytes([0x20, 0xEE, 0xFC])  # some firmware wants it before commands; others ignore it
 
 OP_REQUEST_CONTROL = 0x00
 OP_START = 0x07
@@ -147,11 +151,91 @@ def parse_cycling_power(data: bytes) -> dict:
         i += 1  # pedal power balance
     if f & 4:
         i += 2  # accumulated torque
-    if f & 16:
-        i += 6  # wheel revolutions (u32) and last wheel event time (u16)
+    if f & 16 and len(v) >= i + 6:
+        out["wheel"] = struct.unpack_from("<IH", v, i)  # cumulative revolutions, last event time 1/2048 s
+        i += 6
+    elif f & 16:
+        i += 6
     if f & 32 and len(v) >= i + 4:
         out["crank"] = struct.unpack_from("<HH", v, i)
     return out
+
+
+class WheelSpeed:
+    """Speed in km/h from cumulative wheel revolutions and the last wheel event time (1/2048 s); a KICKR reports
+    its flywheel as a virtual wheel. Same event for COAST_S reads 0."""
+    COAST_S = 3.0
+
+    def __init__(self, circumference_m: float = 2.105):
+        self.circ = circumference_m
+        self.prev: tuple[int, int] | None = None
+        self.moved = 0.0
+        self.kmh = 0.0
+
+    def feed(self, revs: int, t2048: int, now: float) -> float | None:
+        prev = self.prev
+        if prev is None:
+            self.prev, self.moved = (revs, t2048), now
+            return None
+        dr, dt = (revs - prev[0]) & 0xFFFFFFFF, (t2048 - prev[1]) & 0xFFFF
+        if dr == 0 or dt == 0:
+            if now - self.moved > self.COAST_S:
+                self.kmh = 0.0
+                return 0.0
+            return None
+        self.prev, self.moved = (revs, t2048), now
+        kmh = dr * self.circ / (dt / 2048) * 3.6
+        if kmh > 120:
+            return None
+        self.kmh = round(kmh, 2)
+        return self.kmh
+
+
+# ---------- Wahoo legacy trainer commands (little-endian) ----------
+def wahoo_erg(watts: float) -> bytes:
+    w = max(0, min(2000, int(round(watts))))
+    return bytes([0x42, w & 255, w >> 8])
+
+
+def wahoo_level(level: float) -> bytes:
+    """Resistance level 0..9 (the app's level 0..25 scaled down)."""
+    return bytes([0x41, max(0, min(9, int(round(level / 25 * 9))))])
+
+
+def wahoo_rider(mass_kg: float, crr: float, cw: float) -> bytes:
+    """Simulation setup: total mass (kg x100), rolling resistance (x10000), wind resistance kg/m (x1000)."""
+    m = max(0, min(65535, int(round(mass_kg * 100))))
+    c = max(0, min(65535, int(round(crr * 10000))))
+    k = max(0, min(65535, int(round(cw * 1000))))
+    return struct.pack("<BHHH", 0x43, m, c, k)
+
+
+def wahoo_grade(grade_pct: float) -> bytes:
+    """Grade: (grade/100 + 1) * 32768, so 0 % is 0x8000."""
+    v = max(0, min(65535, int(round((grade_pct / 100 + 1) * 32768))))
+    return struct.pack("<BH", 0x46, v)
+
+
+def wahoo_wind(speed_ms: float = 0.0) -> bytes:
+    v = max(0, min(65535, int(round((speed_ms + 32.768) * 1000))))
+    return struct.pack("<BH", 0x47, v)
+
+
+def wahoo_wheel(circumference_mm: float = 2105) -> bytes:
+    return struct.pack("<BH", 0x48, max(0, min(65535, int(round(circumference_mm * 10)))))
+
+
+def wahoo_commands(cmd: dict, gear: int, mass_kg: float, sent_rider: bytes | None) -> list[bytes]:
+    """The frames that put this command on a Wahoo trainer. Grade carries the virtual gear like FTMS: grade*k,
+    crr*k, cw*k^3 (the rider setup is resent when those change, and when coming from ERG or level)."""
+    if cmd["k"] == "erg":
+        return [wahoo_erg(cmd["w"])]
+    if cmd["k"] == "res":
+        return [wahoo_level(cmd["r"])]
+    k = gear_factor(gear)
+    rider = wahoo_rider(mass_kg, 0.004 * k, 0.51 * k ** 3)
+    g = max(GRADE_MIN, min(GRADE_MAX, cmd["g"] * k))
+    return ([rider] if rider != sent_rider else []) + [wahoo_grade(g)]
 
 
 class CrankCadence:

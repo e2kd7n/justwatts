@@ -252,6 +252,19 @@ maps SteadyState, Ramp/Warmup/Cooldown, IntervalsT, FreeRide/MaxEffort.
   command is sent. A "control not permitted" response triggers a new control request and a resend.
 - Heart Rate service `0x180D`, measurement `0x2A37`.
 
+## Trainers without FTMS (local app)
+
+After connecting, the server picks the trainer's protocol from its GATT services: FTMS if present; else Wahoo's
+trainer characteristic `a026e005-0a7d-4ab3-97fa-f1500f9feb8b` in the Cycling Power service (KICKR before FTMS);
+else Cycling Power alone (power, cadence and speed, no control). `devices.trainer_protocol`: `ftms`, `wahoo`, `cps`.
+
+- Data: Cycling Power Measurement `0x2A63`: power, wheel revolutions (speed, 2.105 m), crank revolutions (cadence).
+- Wahoo commands (written with response, answers by indication; as GoldenCheetah's BT40Device): after connect,
+  optional unlock `20 EE FC`, wheel circumference `48 <u16 mm x10>`, wind `47 <u16 (m/s + 32.768) x1000>`. ERG
+  `42 <u16 W>`; level `41 <0..9>`; simulation setup `43 <u16 mass kg x100> <u16 Crr x10000> <u16 Cw kg/m x1000>`
+  (sent before the first grade and after ERG or level, and when the virtual gear changes Crr and Cw); grade
+  `46 <u16 (grade/100 + 1) x 32768>`. Virtual gears scale grade, Crr and Cw as for FTMS.
+
 ## Power meters and sources
 
 - Bluetooth Cycling Power `0x1818`, measurement `0x2A63`: instantaneous power; cadence from the crank

@@ -414,7 +414,8 @@ let simW = 200;  // the simulated trainer's power until the server reports one
 function setStatus() {
   const d = S?.devices || {}, mode = d.trainer || 'none';
   $('#tDot').className = 'dot ' + ({ ble: 'on', wait: 'wait', sim: 'sim' }[mode] || '');
-  $('#tTxt').textContent = { none: 'Trainer off', wait: 'Connecting…', ble: d.trainer_name || 'Trainer', sim: 'Simulated' }[mode] || 'Trainer off';
+  $('#tTxt').textContent = { none: 'Trainer off', wait: 'Connecting…', ble: (d.trainer_name || 'Trainer') + (d.trainer_control === false ? ' (power only)' : ''), sim: 'Simulated' }[mode] || 'Trainer off';
+  $('#tTxt').title = d.trainer_control === false ? 'This trainer has no FTMS or Wahoo control: it reports power, but ERG, grade and level do nothing' : d.trainer_protocol === 'wahoo' ? 'Wahoo trainer control (no FTMS)' : '';
   const again = d.reconnect?.trainer;  // web: after a reload the browser needs one click to reconnect
   $('#btnTrainer').textContent = mode === 'ble' || mode === 'wait' ? 'Disconnect' : again ? 'Reconnect' : 'Connect';
   $('#btnTrainer').title = again ? `Reconnect ${d.trainer_name || 'trainer'}` : '';
@@ -483,7 +484,7 @@ async function scanDevices() {
     list.innerHTML = j.devices.length ? '' : `<div class="hint">${esc(devKind === 'power' ? 'Nothing found. Turn the cranks to wake the power meter, then scan again.' : 'Nothing found. Pedal or wet the strap, then scan again.')}</div>`;
     for (const d of j.devices) {
       const b = document.createElement('button'), tag = d.transport === 'ant' ? 'ANT+' : d.transport === 'ble' ? 'Bluetooth' : '';
-      b.innerHTML = `<span>${esc(d.name)}</span><span class="m">${esc([tag, d.rssi != null ? `${d.rssi} dBm` : ''].filter(Boolean).join(' · '))}</span>`;
+      b.innerHTML = `<span>${esc(d.name)}</span><span class="m">${esc([tag, d.note, d.rssi != null ? `${d.rssi} dBm` : ''].filter(Boolean).join(' · '))}</span>`;
       b.onclick = async () => {
         try { await apiJson('/api/devices', { action: 'connect', kind: devKind, address: d.address, name: d.name }); $('#devModal').classList.remove('on'); toast('Connecting ' + d.name); }
         catch (e) { toast('Connect failed: ' + e.message); }
