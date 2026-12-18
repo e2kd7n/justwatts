@@ -140,3 +140,65 @@ def test_bluetooth_power_meter_cadence_from_crank_revolutions(rig):
     assert (hub.r.power, hub.r.cadence) == (185, 90)
     c.notify[ftms.CPS_MEASUREMENT](None, cps(186, 11, 1683))         # same crank event: cadence holds
     assert hub.r.cadence == 90
+
+
+def test_kickr_legacy_erg_workout_with_ant_cadence(rig):
+    """The rider's own setup: a 2015 KICKR (Wahoo control, no FTMS) following an ERG workout, cadence from an ANT+
+    power meter. The KICKR sends no crank data, so cadence must come from the power meter; when the power meter
+    goes quiet, power carries on from the trainer."""
+    from types import SimpleNamespace
+    server, hub, stick, ble, req = rig
+    orig = ble.BleakClient.__init__
+
+    def init(self, address, *a, **kw):
+        orig(self, address, *a, **kw)
+        self.services = [SimpleNamespace(uuid=ftms.CPS_SERVICE, characteristics=[
+            SimpleNamespace(uuid=u) for u in (ftms.CPS_MEASUREMENT, ftms.WAHOO_TRAINER)])]
+    ble.BleakClient.__init__ = init
+    pm = stick.sensor(ant.POWER_TYPE, 777)
+    pm.page = p10(0, 0, 0, 0)
+    ble.advertise("KK", "KICKR 2A1F", [ftms.CPS_SERVICE])
+
+    st, j = req("POST", "/api/devices", {"action": "scan", "kind": "trainer", "timeout": 0.5})
+    assert [(d["address"], d.get("note")) for d in j["devices"]] == [("KK", "Wahoo or power only")]
+    assert req("POST", "/api/devices", {"action": "connect", "kind": "power", "address": "ant:11:777:5"})[0] == 200
+    assert req("POST", "/api/devices", {"action": "connect", "kind": "trainer", "address": "KK", "name": "KICKR 2A1F"})[0] == 200
+    until(lambda: hub.mode == "ble", "trainer connected")
+    kickr = [c for c in ble.clients if c.is_connected and ftms.WAHOO_TRAINER in c.notify][-1]
+    st, state = req("GET", "/api/state")
+    assert state["state"]["devices"]["trainer_protocol"] == "wahoo"
+
+    eng = server.engine
+    assert req("POST", "/api/ride/control", {"action": "load", "workout": {"name": "two steps", "text": "1m 150w\n1m 250w"}})[0] == 200
+    assert req("POST", "/api/ride/control", {"action": "start"})[0] == 200
+    until(lambda: ftms.wahoo_erg(150) in kickr.writes, "first ERG target")
+
+    def kickr_power(w, revs, t):
+        kickr.notify[ftms.CPS_MEASUREMENT](None, bytearray(struct.pack("<Hh", 0x10, w) + struct.pack("<IH", revs, t)))
+    ev = [0, 0]
+    for i in range(90):
+        if i < 75:  # the power meter goes quiet for the last 15 s
+            ev[0] += 1
+            ev[1] += 150
+            pm.send(p10(ev[0], ev[1], 150, 88))
+            until(lambda: hub.src["power"]["v"].get("cadence") == 88, "page in")
+        kickr_power(155 if i < 60 else 245, 1000 + i * 4, (i * 2048) & 0xFFFF)
+        if i == 75:
+            pm.on = False                 # out of range: nothing more from it
+        if i == 80:                       # and its last reading is old now
+            for k in hub.src["power"]["t"]:
+                hub.src["power"]["t"][k] -= 10
+        eng.tick(1.0)
+    until(lambda: ftms.wahoo_erg(250) in kickr.writes, "second ERG target")
+    st, state = req("GET", "/api/state")
+    live = state["state"]["live"]
+    assert live["power"] == 245 and live["cadence"] == 0 and live["speed_kmh"] > 20
+
+    st, j = req("POST", "/api/ride/control", {"action": "end"})
+    assert st == 200 and j["saved"], j
+    saved = json.loads((server.cfg.rides / f"{j['id']}.json").read_text())
+    s = saved["samples"]
+    assert {x[3] for x in s[5:70]} == {88}            # cadence from the power meter
+    assert {x[2] for x in s[5:55]} == {155} and s[-1][2] == 245   # power from the KICKR
+    assert s[-1][3] == 0                               # power meter quiet: no stale cadence
+    assert saved["sensors"]["power"] == ["KICKR 2A1F"] and "cadence" in saved["sensors"]
