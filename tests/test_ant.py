@@ -440,3 +440,30 @@ def test_usb_open_tries_each_backend_until_one_can_open_the_stick(monkeypatch):
     with pytest.raises(ar.StickError) as e:
         ar.UsbTransport().open()
     assert e.value.state == "missing"
+
+
+def test_a_radio_that_is_off_forgets_none_of_its_devices(tmp_path, stick):
+    (tmp_path / "devices.json").write_text(json.dumps({"trainer": {"address": "AA", "name": "Hub"}, "power": None}))
+    stick.sensor(ant.POWER_TYPE, 5).page = p10(1, 0, 0)
+    h = make_hub(tmp_path, stick)  # Bluetooth off (like --no-ble), ANT+ on
+    h.start()
+    try:
+        h.connect("power", "ant:11:5:5", "P2M")
+        saved = json.loads((tmp_path / "devices.json").read_text())
+        assert saved["trainer"] == {"address": "AA", "name": "Hub"} and saved["power"]["name"] == "P2M"
+        assert h.status()["trainer"] == "none"  # remembered, not connected
+        h.disconnect("trainer")                 # an explicit disconnect does forget it
+        assert json.loads((tmp_path / "devices.json").read_text())["trainer"] is None
+    finally:
+        h.stop()
+
+
+def test_scan_on_a_stick_without_extended_messages_asks_for_the_channel_id(stick):
+    stick.ext_supported = False
+    stick.sensor(ant.POWER_TYPE, 888).page = p10(1, 0, 0)
+    radio = AntRadio(lambda *a: None, transport=stick.factory(), key=KEY, backoff=0.01)
+    try:
+        assert [d["address"] for d in radio.scan("power", 0.5)] == ["ant:11:888:5"]
+        assert not stick.ext
+    finally:
+        radio.stop()

@@ -106,6 +106,7 @@ class DeviceHub:
         self._wanted = {"trainer": False, "hr": False, "shifter": False, "power": False}
         self._tasks: dict[str, asyncio.Task] = {}
         self._started = False
+        self._dormant: dict[str, dict] = {}  # remembered devices whose radio is off: kept in devices.json, not used
         self.backoff = backoff        # scales every reconnect/retry delay (tests use a tiny value)
         self.cp_timeout = cp_timeout  # seconds to wait for a control point indication
         self.reassert_s = 10.0        # resend the current target this often: heals lost or misreported writes
@@ -143,6 +144,7 @@ class DeviceHub:
                 continue
             is_ant = self._is_ant(info)
             if (is_ant and not self.ant_enabled) or (not is_ant and not self.ble_enabled):
+                self._dormant[kind] = info  # e.g. --no-ble: forget nothing, connect nothing
                 continue
             setattr(self, kind, info)
             self._wanted[kind] = True
@@ -191,7 +193,7 @@ class DeviceHub:
         if not self.store:
             return
         self.store.parent.mkdir(parents=True, exist_ok=True)
-        data = {k: getattr(self, k) if self._wanted[k] else None for k in KINDS}
+        data = {k: getattr(self, k) if self._wanted[k] else self._dormant.get(k) for k in KINDS}
         tmp = self.store.with_suffix(".tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(tmp, self.store)
@@ -340,6 +342,7 @@ class DeviceHub:
             info["transport"] = "ant"
         setattr(self, kind, info)
         self._wanted[kind] = True
+        self._dormant.pop(kind, None)
         self._save()
         self._set_state(kind, "connecting")
         self.error = None
@@ -350,6 +353,7 @@ class DeviceHub:
 
     def disconnect(self, kind: str) -> None:
         self._wanted[kind] = False
+        self._dormant.pop(kind, None)
         self._save()
         self._drop_link(kind)
         if kind == "trainer":

@@ -33,6 +33,7 @@ class FakeStick:
         self.period_s = 0.01   # a broadcast per open channel this often
         self._last = 0.0
         self.ext = False
+        self.ext_supported = True  # False: a stick that rejects extended messages (scan asks for the channel id)
         self.key = None
 
     def factory(self):
@@ -93,8 +94,13 @@ class FakeStick:
             self.key = list(p[1:])
             self._resp(p[0], mid)
         elif mid == ant.MSG_ENABLE_EXT:
-            self.ext = bool(p[1])
-            self._resp(0, mid)
+            self.ext = bool(p[1]) and self.ext_supported
+            self._resp(0, mid, 0 if self.ext_supported else 0x28)  # 0x28: invalid message
+        elif mid == ant.MSG_REQUEST and p[1] == ant.MSG_CHANNEL_ID:
+            c = self.channels.get(p[0])
+            s = c and c["locked"]
+            if s:
+                self._emit(ant.MSG_CHANNEL_ID, [p[0], s.number & 0xFF, s.number >> 8, s.dev_type, s.trans])
         elif mid == ant.MSG_ASSIGN:
             self.channels[p[0]] = {"id": None, "open": False, "locked": None}
             self._resp(p[0], mid)

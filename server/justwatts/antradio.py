@@ -192,6 +192,7 @@ class AntRadio:
         self._closed_ev: dict[int, threading.Event] = {}
         self._resp: tuple[int, int, list] | None = None   # (channel, msg id, [code]) awaited by _cmd
         self._resp_ev = threading.Event()
+        self._id_asked = 0.0   # last channel id request on the search channel (sticks without extended messages)
 
     # ---------- public (any thread) ----------
     def start(self) -> None:
@@ -413,7 +414,18 @@ class AntRadio:
     def _kind(ch: int) -> str:
         return {v: k for k, v in CHANNELS.items()}.get(ch, "?")
 
+    def _found(self, num: int, dev_type: int, trans: int) -> None:
+        if not num:
+            return
+        addr = ant.address(dev_type, num, trans)
+        with self._lock:
+            self.found[addr] = {"address": addr, "number": num, "type": dev_type, "trans": trans}
+
     def _dispatch(self, mid: int, p: bytes) -> None:
+        if mid == ant.MSG_CHANNEL_ID and len(p) >= 5:  # answer to a channel id request
+            if self._kind(p[0]) == "scan":
+                self._found(p[1] | p[2] << 8, p[3], p[4])
+            return
         if mid == ant.MSG_CHANNEL_EVENT and len(p) >= 3:
             ch, what, code = p[0], p[1], p[2]
             if what != 0x01:  # a response to a config message
@@ -446,10 +458,10 @@ class AntRadio:
             cid = ant.channel_id(p)
             if kind == "scan":
                 if cid:
-                    num, dev_type, trans = cid
-                    addr = ant.address(dev_type, num, trans)
-                    with self._lock:
-                        self.found[addr] = {"address": addr, "number": num, "type": dev_type, "trans": trans}
+                    self._found(*cid)
+                elif now - self._id_asked > 0.25:  # no extended data from this stick: ask who it is
+                    self._id_asked = now
+                    self._write(ant.message(ant.MSG_REQUEST, [ch, ant.MSG_CHANNEL_ID]))
                 return
             if kind not in ("hr", "power"):
                 return
