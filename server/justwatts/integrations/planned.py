@@ -207,6 +207,66 @@ def from_trainingpeaks(structure) -> str | None:
     return finish(_tp_items(structure["structure"], metric))
 
 
+# ---------- Garmin Connect workout (workout-service/workout/{id}) ----------
+GARMIN_RIDES = ("cycling", "indoor_cycling", "virtual_ride", "road_biking", "gravel_cycling", "mountain_biking")
+
+
+def garmin_is_ride(sport) -> bool:
+    key = str((sport or {}).get("sportTypeKey") if isinstance(sport, dict) else sport or "").lower()
+    return key in GARMIN_RIDES or "cycling" in key or "biking" in key
+
+
+def _g_target(st: dict) -> dict | None:
+    """Power target of one Garmin step: a power zone (Coggan midpoints) or a range in watts or % FTP."""
+    tt = str((st.get("targetType") or {}).get("workoutTargetTypeKey") or "")
+    if not tt.startswith("power"):
+        return None
+    lo, hi = st.get("targetValueOne"), st.get("targetValueTwo")
+    nums = [x for x in (lo, hi) if isinstance(x, (int, float)) and x > 0]
+    if not nums:
+        z = st.get("zoneNumber")
+        return pct(ZONE_MID[z]) if z in ZONE_MID else None
+    v = sum(nums) / len(nums)
+    unit = str(st.get("targetValueUnit") or "").lower()
+    if "percent" in unit:
+        return pct(v)
+    if v <= 3:  # a fraction of FTP
+        return pct(v * 100)
+    return watts(v)
+
+
+def _g_step(st: dict) -> dict:
+    cond = str((st.get("endCondition") or {}).get("conditionTypeKey") or "")
+    v = st.get("endConditionValue")
+    if cond == "time" and isinstance(v, (int, float)) and v > 0:
+        d = js_round(v)
+    elif cond == "distance" and isinstance(v, (int, float)) and v > 0:
+        d = js_round(v / FLAT_MPS)
+    else:
+        return {"d": OPEN_S, "free": True}  # lap button, open, calories, heart rate...
+    t = _g_target(st)
+    return {"d": d, **t} if t else {"d": d, "free": True}
+
+
+def _g_items(steps) -> list[dict]:
+    out: list[dict] = []
+    for st in steps or []:
+        if not isinstance(st, dict):
+            continue
+        if isinstance(st.get("workoutSteps"), list):  # RepeatGroupDTO
+            out.append({"n": int(st.get("numberOfIterations") or 1), "items": _g_items(st["workoutSteps"])})
+        else:
+            out.append(_g_step(st))
+    return out
+
+
+def from_garmin(workout) -> str | None:
+    if not isinstance(workout, dict):
+        return None
+    steps = [st for seg in workout.get("workoutSegments") or [] if isinstance(seg, dict) for st in seg.get("workoutSteps") or []]
+    return finish(_g_items(steps)) if steps else None
+
+
 def free_for(seconds: float | None) -> str | None:
     """An unstructured planned ride: its planned time as one free segment."""
     if not seconds or seconds <= 0:

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import re
 import threading
+import urllib.parse
 import time
 from pathlib import Path
 from typing import Any, Callable
 
 from ..garmin import DISABLED_MSG
 from . import importing as I
+from . import planned as P
 from .base import AUTH, BLOCKED, DUPLICATE, TEMPORARY, Connector, IntegrationError, RideMeta
 
 MFA_TTL_S = 300
@@ -40,6 +42,7 @@ class GarminConnector(Connector):
     official = False
     connect_kind = "fields"
     imports = True
+    planned_workouts = True  # the day's scheduled rides from the Garmin Connect calendar
     fields = [{"name": "email", "label": "Garmin email", "secret": False},
               {"name": "password", "label": "Garmin password", "secret": True, "help": "Sent to Garmin once, never stored"},
               {"name": "mfa_code", "label": "Code from Garmin", "secret": False, "step": "mfa"}]
@@ -141,9 +144,12 @@ class GarminConnector(Connector):
         raise IntegrationError(BLOCKED, f"this garminconnect has no {name}; update it: pip install -U garminconnect")
 
     def _get(self, g, path: str):
+        """GET a connectapi path. The query goes as params: garminconnect 0.3+ refuses a "?" in the path, and the
+        older garth connectapi passes params through to requests the same way."""
         f = self._fn(g, "connectapi")
+        base, _, query = path.partition("?")
         try:
-            return f(path)
+            return f(base, params=dict(urllib.parse.parse_qsl(query))) if query else f(base)
         except Exception as e:  # noqa: BLE001
             raise IntegrationError(classify(str(e)), f"Garmin: {e}"[:160]) from None
 
@@ -179,6 +185,40 @@ class GarminConnector(Connector):
         raw = raw if isinstance(raw, list) else (raw or {}).get("activityList") or [] if isinstance(raw, dict) else []
         items = [x for x in (I.garmin_activity(a) for a in raw) if x]
         return {"items": items, "skipped": len(raw) - len(items), "more": len(raw) >= 50, "next": int(start) + len(raw)}
+
+    # ---------- planned: scheduled workouts on the Garmin Connect calendar ----------
+    def planned(self, day: str) -> list[dict]:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or ""):
+            raise IntegrationError(BLOCKED, "bad day")
+        g = self._client()
+        y, m = int(day[:4]), int(day[5:7])
+        cal = self._get(g, f"/calendar-service/year/{y}/month/{m - 1}") or {}  # month is 0-based, as the web app sends it
+        out = []
+        for it in cal.get("calendarItems") or [] if isinstance(cal, dict) else []:
+            if not isinstance(it, dict) or str(it.get("date") or "")[:10] != day:
+                continue
+            kind = it.get("itemType")
+            if kind not in ("workout", "fbtAdaptiveWorkout") or not P.garmin_is_ride(it.get("sportTypeKey")):
+                continue
+            wk = None
+            try:
+                if kind == "workout" and re.fullmatch(r"\d{1,20}", str(it.get("workoutId") or "")):
+                    wk = self._get(g, f"/workout-service/workout/{it['workoutId']}")
+                elif kind == "fbtAdaptiveWorkout" and re.fullmatch(r"[\w-]{8,64}", str(it.get("workoutUuid") or "")):
+                    wk = self._get(g, f"/workout-service/fbt-adaptive/{it['workoutUuid']}")
+            except IntegrationError as e:
+                if e.kind == AUTH:
+                    raise
+            secs = (wk or {}).get("estimatedDurationInSecs") or it.get("duration")
+            text = P.from_garmin(wk) or P.free_for(secs)
+            if not text:
+                continue
+            out.append({"id": str(it.get("workoutId") or it.get("workoutUuid") or it.get("id")),
+                        "name": str((wk or {}).get("workoutName") or it.get("title") or "Planned ride")[:120],
+                        "date": day, "text": text, "duration_s": secs,
+                        "description": str((wk or {}).get("description") or "")[:2000],
+                        "structured": bool(P.from_garmin(wk))})
+        return out
 
     def import_fit(self, activity_id: str) -> bytes:
         if not re.fullmatch(r"\d{1,20}", str(activity_id)):
