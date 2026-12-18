@@ -704,7 +704,12 @@ class DeviceHub:
         else:
             await c.start_notify(ftms.CPS_MEASUREMENT, on_cps)
         if proto == "wahoo":
-            await c.start_notify(ftms.WAHOO_TRAINER, lambda _s, _d: None)  # command answers come as indications
+            def on_answer(_s, data):  # command answers come as indications: 01 <opcode> = done
+                d = bytes(data)
+                self.stats["wahoo_answers"] = self.stats.get("wahoo_answers", 0) + 1
+                if d[:1] != b"\x01":
+                    self.log(f"KICKR answered {d.hex()} (not done)")
+            await c.start_notify(ftms.WAHOO_TRAINER, on_answer)
             try:  # some firmware wants the unlock; the rest ignore or refuse it
                 await asyncio.wait_for(c.write_gatt_char(ftms.WAHOO_TRAINER, ftms.WAHOO_UNLOCK, response=True), 5)
             except Exception:  # noqa: BLE001
