@@ -359,3 +359,39 @@ def test_ride_records_power_meter_cadence_and_names_the_sensors(tmp_path):
     assert eng.ride.sensors == {"power": ["Zwift Hub"], "cadence": ["P2M (ANT+)"]}
     assert any(e.startswith("SENSORS ") and "cadence P2M (ANT+)" in e for e in events)
     assert eng.ride.payload()["sensors"]["cadence"] == ["P2M (ANT+)"]
+
+
+# ---------- justwatts ant-check ----------
+def test_ant_check_cli_lists_sensors_and_shows_power(stick):
+    from types import SimpleNamespace
+    from justwatts.cli import cmd_ant_check
+    pm = stick.sensor(ant.POWER_TYPE, 2024)
+    pm.page = p10(1, 0, 150, cad=87)
+    stick.sensor(ant.HR_TYPE, 77, trans=1).page = hrp(1, 128)
+    lines = []
+    import justwatts.antradio as ar
+    real = ar.network_key
+    ar.network_key = lambda: KEY
+    try:
+        args = SimpleNamespace(seconds=0.4, listen=0.6, verbose=False)
+        assert cmd_ant_check(args, transport=stick.factory(), out=lines.append) == 0
+    finally:
+        ar.network_key = real
+    text = "\n".join(lines)
+    assert "found ant:11:2024:5" in text and "found ant:120:77:1" in text
+    assert "cadence 87" in text
+
+
+def test_ant_check_cli_without_a_stick(stick):
+    from types import SimpleNamespace
+    from justwatts.cli import cmd_ant_check
+    stick.plugged = False
+    lines = []
+    import justwatts.antradio as ar
+    real = ar.network_key
+    ar.network_key = lambda: KEY
+    try:
+        assert cmd_ant_check(SimpleNamespace(seconds=2.5, listen=0, verbose=False), transport=stick.factory(), out=lines.append) == 1
+    finally:
+        ar.network_key = real
+    assert any("No ANT+ stick found" in x for x in lines), lines

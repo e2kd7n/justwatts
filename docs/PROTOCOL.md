@@ -252,6 +252,24 @@ maps SteadyState, Ramp/Warmup/Cooldown, IntervalsT, FreeRide/MaxEffort.
   command is sent. A "control not permitted" response triggers a new control request and a resend.
 - Heart Rate service `0x180D`, measurement `0x2A37`.
 
+## Power meters and sources
+
+- Bluetooth Cycling Power `0x1818`, measurement `0x2A63`: instantaneous power; cadence from the crank
+  revolution data (cumulative revolutions, last event time in 1/1024 s); the same event for 2 s reads 0 rpm.
+- ANT+ (USB stick, see [ANT.md](ANT.md)): Heart Rate (device type 120, period 8070) byte 7; Bicycle Power
+  (type 11, period 8182) page `0x10` (power from accumulated power / events, cadence byte 3), page `0x12`
+  crank torque (cadence from crank ticks and period when page `0x10` has none), page `0x01` calibration.
+  RF 57, network 0 with the ANT+ key from `openant`. Paired devices: `ant:<type>:<device number>:<transmission type>`.
+- `POST /api/devices` kinds: `trainer`, `hr`, `shifter`, `power`. `scan` for `hr` and `power` lists both
+  radios (`transport`: `ble` or `ant`) and returns `warnings` for a radio that failed. `calibrate` (kind
+  `power`) asks an ANT+ power meter for a zero offset; the answer is `devices.calibration`.
+- Sources: the trainer, the power meter and the strap each keep their own values. Settings `src`
+  (`{"power": "auto"|"trainer"|"power", "cadence": same, "hr": "auto"|"hr"|"trainer"}`) picks the source per
+  reading; auto is trainer then power meter for power, power meter then trainer for cadence, strap then
+  trainer for HR. A source that sent nothing for 3 s (HR 5 s) hands over to the next. `devices.sources` in
+  the state: `list` (each source, its state and fresh values), `used`, `pick`, `fallback`.
+- A ride keeps `sensors` (`{"cadence": ["P2M (ANT+)"], ...}`, in order of use) and logs `SENSORS` lines.
+
 ## Shifters (Zwift Ride)
 
 - Connect to the left controller only (manufacturer data company `0x094A`, first byte `0x08`; the right

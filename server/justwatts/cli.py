@@ -1,4 +1,4 @@
-"""Command line: justwatts <serve|login-garmin|tail|status|simulate|token>."""
+"""Command line: justwatts <serve|login-garmin|tail|status|simulate|token|ant-check>."""
 from __future__ import annotations
 
 import argparse
@@ -89,6 +89,56 @@ def cmd_token(args) -> int:
     return 0
 
 
+def cmd_ant_check(args, transport=None, out=print) -> int:
+    """Check the ANT+ stick without the server: find it, list nearby power meters and HR straps, then show
+    what the first power meter sends (power and cadence) for a few seconds. Stop `justwatts serve` first:
+    only one program can have the stick."""
+    from . import ant
+    from .antradio import AntRadio, StickError, libusb_hint
+    hint = libusb_hint() if transport is None else None
+    if hint:
+        out(f"USB: {hint}")
+        return 1
+    pages: list = []
+    radio = AntRadio(lambda kind, page, now: pages.append((kind, page, now)), transport=transport,
+                     log=lambda m: out(f"  {m}") if args.verbose else None)
+    try:
+        found = {}
+        for kind in ("power", "hr"):
+            out(f"Searching for ANT+ {'power meters' if kind == 'power' else 'heart rate straps'} ({args.seconds:g} s)...")
+            try:
+                found[kind] = radio.scan(kind, args.seconds)
+            except StickError as e:
+                out(f"ANT+ stick: {e}")
+                return 1
+            st = radio.status()
+            if kind == "power":
+                out(f"  stick: {st['stick'] or 'found'}, open")
+            for d in found[kind]:
+                out(f"  found {d['address']}  (device number {d['number']})")
+            if not found[kind]:
+                out("  none found" + (": turn the cranks to wake it" if kind == "power" else ": wet the strap and put it on"))
+        pm = (found.get("power") or [None])[0]
+        if pm:
+            out(f"Listening to power meter {pm['number']} for {args.listen:g} s (pedal):")
+            dec = ant.PowerDecoder()
+            radio.set("power", (pm["type"], pm["number"], pm["trans"]))
+            end = time.monotonic() + args.listen
+            last = 0.0
+            while time.monotonic() < end:
+                while pages:
+                    kind, page, now = pages.pop(0)
+                    vals = dec.feed(page, now)
+                    if vals and now - last >= 1.0:
+                        last = now
+                        out(f"  page 0x{page[0]:02x}  " + "  ".join(f"{k} {v}" for k, v in vals.items()))
+                time.sleep(0.05)
+            radio.set("power", None)
+        return 0
+    finally:
+        radio.stop()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="justwatts", description="Smart-trainer app: local server for ERG workouts and free rides.")
     p.add_argument("--version", action="version", version=f"justwatts {__version__}")
@@ -119,6 +169,12 @@ def build_parser() -> argparse.ArgumentParser:
     tk = sub.add_parser("token", parents=[common], help="print the API token file path (--show for the value)")
     tk.add_argument("--show", action="store_true")
     tk.set_defaults(fn=cmd_token)
+
+    ac = sub.add_parser("ant-check", help="check the ANT+ USB stick: list power meters and straps (stop the server first)")
+    ac.add_argument("--seconds", type=float, default=6.0, help="search time per sensor kind")
+    ac.add_argument("--listen", type=float, default=10.0, help="seconds to show the first power meter's data")
+    ac.add_argument("-v", "--verbose", action="store_true")
+    ac.set_defaults(fn=cmd_ant_check)
     return p
 
 
