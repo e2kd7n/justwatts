@@ -23,7 +23,7 @@ app.setPath('userData', PROFILE || path.join(app.getPath('appData'), 'Just Watts
 
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
-let win = null, server = null, base = null, riding = false, blocker = null, quitting = false, poll = null;
+let win = null, server = null, base = null, riding = false, blocker = null, quitting = false, poll = null, stravaPending = false;
 const out = [];  // the server's last lines, shown if it fails to start
 const logFile = () => path.join(app.getPath('userData'), 'local-server.log');  // stays on this computer
 const log = m => { try { fs.appendFileSync(logFile(), m.endsWith('\n') ? m : m + '\n'); } catch {} };
@@ -149,9 +149,29 @@ function createWindow() {
   const wc = win.webContents;
   wc.on('will-navigate', (e, url) => {  // the page stays on the local server; other links open in the browser
     let u; try { u = new URL(url); } catch { e.preventDefault(); return; }
+    if (u.origin === base && u.pathname === '/api/strava/connect') {
+      // Strava sign-in runs in the system browser: its pages can't work inside this window (every link would be
+      // sent out), and its callback comes to localhost, a different origin from 127.0.0.1. The server gets the
+      // callback either way; this window picks the new status up when it is focused again.
+      e.preventDefault(); stravaPending = true;
+      shell.openExternal(base.replace('127.0.0.1', 'localhost') + u.pathname + u.search);
+      return;
+    }
     if (u.origin === base) return;
     e.preventDefault();
     if (/^https?:$/.test(u.protocol)) shell.openExternal(url);
+  });
+  wc.on('will-redirect', (e, url) => {  // a redirect off the local server (an OAuth page, say) goes to the browser too
+    let u; try { u = new URL(url); } catch { e.preventDefault(); return; }
+    if (u.origin === base) return;
+    e.preventDefault();
+    if (/^https?:$/.test(u.protocol)) shell.openExternal(url);
+  });
+  win.on('focus', async () => {  // back from signing in to Strava in the browser: show it connected
+    if (!stravaPending) return;
+    const r = await get('/api/strava/status');
+    let on = false; try { on = !!JSON.parse(r?.body || '{}').connected; } catch {}
+    if (on) { stravaPending = false; if (!riding) wc.reload(); }
   });
   wc.setWindowOpenHandler(({ url }) => {
     try { if (new URL(url).origin === base) return { action: 'allow' }; } catch {}
