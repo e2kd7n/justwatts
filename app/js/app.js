@@ -1170,6 +1170,13 @@ async function renderSettings() {
   renderHrZones();
   $('#virtDist').value = settings.hideVirtualDistance ? '1' : '0';
   $('#afterWk').value = settings.afterWorkout || 'grade0';
+  if ($('#ergRel')) {
+    $('#ergRel').value = settings.ergRelease === false ? '0' : '1';
+    $('#ergLo').value = settings.ergReleaseRpm || 55; $('#ergHi').value = settings.ergResumeRpm || 70;
+    $('#ergLo').disabled = $('#ergHi').disabled = settings.ergRelease === false;
+    $('#ergLead').value = String(settings.ergLead ?? 'auto');
+    for (const id of ['#ergRel', '#ergLead']) $(id).parentElement.parentElement.style.display = WEB ? 'none' : '';  // the local server's engine only
+  }
   $('#gImport').style.display = garminOn ? '' : 'none';
   conn.renderSettings();
   if (WEB) return;
@@ -1213,6 +1220,13 @@ $$('[data-hz]').forEach(x => x.onchange = () => {
 });
 $('#virtDist').onchange = e => { settings.hideVirtualDistance = e.target.value === '1'; saveSettings(['hideVirtualDistance']); };
 $('#afterWk').onchange = e => { settings.afterWorkout = e.target.value; saveSettings(['afterWorkout']); };
+if ($('#ergRel')) {
+  $('#ergRel').onchange = e => { settings.ergRelease = e.target.value === '1'; $('#ergLo').disabled = $('#ergHi').disabled = !settings.ergRelease; saveSettings(['ergRelease']); };
+  const rpm = () => { const lo = Math.max(30, Math.min(110, +$('#ergLo').value || 55)), hi = Math.max(lo + 5, Math.min(110, +$('#ergHi').value || 70));
+    settings.ergReleaseRpm = lo; settings.ergResumeRpm = hi; $('#ergLo').value = lo; $('#ergHi').value = hi; saveSettings(['ergReleaseRpm', 'ergResumeRpm']); };
+  $('#ergLo').onchange = rpm; $('#ergHi').onchange = rpm;
+  $('#ergLead').onchange = e => { const v = e.target.value; settings.ergLead = v === 'auto' ? 'auto' : +v; saveSettings(['ergLead']); };
+}
 const cadSave = () => { const lo = +$('#cadLo').value, hi = +$('#cadHi').value; if (lo >= 40 && hi > lo && hi <= 130) { settings.cadRange = [lo, hi]; saveSettings(['cadRange']); } else toast('Cadence range: low < high'); };
 $('#cadLo').onchange = cadSave; $('#cadHi').onchange = cadSave;
 $('#cadOn').onchange = e => { settings.cadOn = e.target.value === '1'; saveSettings(['cadOn']); renderSettings(); renderLive(); };

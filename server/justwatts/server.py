@@ -570,7 +570,8 @@ class Handler(SimpleHTTPRequestHandler):
 SETTINGS_DEFAULTS = {"ftp": 200, "weight": 0, "beeps": True, "autoGarmin": False, "hrZones": None, "hrMax": None,
                      "hrZonesSrc": None, "cadRange": [85, 95], "afterWorkout": "grade0", "ftpSrc": None, "profileImported": False,
                      "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True,
-                     "src": {"power": "auto", "cadence": "auto", "hr": "auto"}, "debugDevices": False}
+                     "src": {"power": "auto", "cadence": "auto", "hr": "auto"}, "debugDevices": False,
+                     "ergRelease": True, "ergReleaseRpm": 55, "ergResumeRpm": 70, "ergLead": "auto"}
 
 
 class AppServer(ThreadingHTTPServer):
@@ -700,8 +701,22 @@ class AppServer(ThreadingHTTPServer):
                     continue
                 if k == "units" and v not in ("imperial", "metric"):
                     continue
-                if k in ("cadOn", "debugDevices") and not isinstance(v, bool):
+                if k in ("cadOn", "debugDevices", "ergRelease") and not isinstance(v, bool):
                     continue
+                if k in ("ergReleaseRpm", "ergResumeRpm"):
+                    try:
+                        v = int(v)
+                    except (TypeError, ValueError):
+                        continue
+                    if not 30 <= v <= 110:
+                        continue
+                if k == "ergLead" and v != "auto":
+                    try:
+                        v = round(float(v), 1)
+                    except (TypeError, ValueError):
+                        continue
+                    if not 0 <= v <= 6:
+                        continue
                 if k == "src":  # which device each reading comes from: auto, or one source per reading
                     if not isinstance(v, dict):
                         continue
