@@ -304,6 +304,16 @@ else Cycling Power alone (power, cadence and speed, no control). `devices.traine
   condition, target speed) and page `0x01` (result, spin-down time ms).
 - Wahoo's own protocol: refused with a reason (its spin-down command isn't public).
 
+## Fan (Wahoo KICKR Headwind, local app)
+
+- Service `a026ee0c-0a7d-4ab3-97fa-f1500f9feb8b`, characteristic `a026e038-...` (write, notify). The scan
+  also matches the name `HEADWIND`. Commands (from community notes, not Wahoo): manual mode `04 04 00 00`,
+  speed `02 <0..100> 00 00`, off `04 01 00 00`; state reports `FD 01 <speed %> <mode>` in `devices.fan`.
+- Settings `fanMode` (`hr`, `power`, `speed`, `manual`, `off`), `fanLevel`, `fanHr` (`[low, high]` bpm),
+  `fanMin` (%). Following modes run while riding: from `fanMin` at the bottom of the range (heart rate, 50 %
+  of FTP, 15 km/h) to 100 % at the top (110 % of FTP, 45 km/h); stopped is off, a pause holds; changes go
+  out in steps of 5 % or every 10 s.
+
 ## Power meters and sources
 
 - Bluetooth Cycling Power `0x1818`, measurement `0x2A63`: instantaneous power; cadence from the crank
