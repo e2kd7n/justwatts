@@ -267,7 +267,9 @@ else Cycling Power alone (power, cadence and speed, no control). `devices.traine
   optional unlock `20 EE FC`, wheel circumference `48 <u16 mm x10>`, wind `47 <u16 (m/s + 32.768) x1000>`. ERG
   `42 <u16 W>`; level `41 <0..9>`; simulation setup `43 <u16 mass kg x100> <u16 Crr x10000> <u16 Cw kg/m x1000>`
   (sent before the first grade and after ERG or level, and when the virtual gear changes Crr and Cw); grade
-  `46 <u16 (grade/100 + 1) x 32768>`. Virtual gears scale grade, Crr and Cw as for FTMS.
+  `46 <u16 (grade/100 + 1) x 32768>`. Virtual gears scale grade, Crr and Cw as for FTMS. After a simulation
+  setup the grade waits (up to 1 s) for its answer `01 43`: a 2015 KICKR refused a grade sent straight after
+  it as busy (GATT error `0x80`).
 
 ## Power meters and sources
 
