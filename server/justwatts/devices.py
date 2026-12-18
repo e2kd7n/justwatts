@@ -92,6 +92,7 @@ class DeviceHub:
         self.calibration: dict | None = None  # last power meter zero offset request and its answer
         self.tproto: str | None = None  # trainer protocol: ftms | wahoo (KICKR before FTMS) | cps (power only, no control)
         self._wahoo_rider: bytes | None = None  # last simulation setup sent to a Wahoo trainer
+        self._wahoo_wait: tuple[int, asyncio.Future] | None = None  # (opcode, its answer) while a command must settle first
         self._fec_wind: bytes | None = None     # last wind page sent to a Tacx FE-C trainer
         self._tcrank, self._twheel = ftms.CrankCadence(), ftms.WheelSpeed()
         self.gear = ftms.NEUTRAL_GEAR   # virtual gear, applied to grade commands
@@ -709,6 +710,9 @@ class DeviceHub:
                 self.stats["wahoo_answers"] = self.stats.get("wahoo_answers", 0) + 1
                 if d[:1] != b"\x01":
                     self.log(f"KICKR answered {d.hex()} (not done)")
+                w = self._wahoo_wait
+                if w and len(d) >= 2 and d[1] == w[0] and not w[1].done():
+                    w[1].set_result(d[0] == 1)
             await c.start_notify(ftms.WAHOO_TRAINER, on_answer)
             try:  # some firmware wants the unlock; the rest ignore or refuse it
                 await asyncio.wait_for(c.write_gatt_char(ftms.WAHOO_TRAINER, ftms.WAHOO_UNLOCK, response=True), 5)
@@ -746,7 +750,8 @@ class DeviceHub:
                 await asyncio.wait_for(c.write_gatt_char(ftms.WAHOO_TRAINER, data, response=True), 5)
                 return True
             except Exception as e:  # noqa: BLE001
-                self.log(f"Wahoo write {data.hex()} failed: {e}")
+                again = attempt + 1 < retries
+                self.log(f"Wahoo write {data.hex()} failed: {e}" + (" (trying again)" if again else ""))
                 await asyncio.sleep(0.3 * (attempt + 1) * self.backoff)
         self.stats["cp_failures"] += 1
         return False
@@ -770,9 +775,23 @@ class DeviceHub:
             return True
         if self.tproto == "wahoo":
             for f in ftms.wahoo_commands(want, self.gear, self._mass(), self._wahoo_rider):
-                if not await self._wahoo_write(f):
-                    return False
-                if f[0] == 0x43:
+                # the simulation setup switches the KICKR's mode: a grade sent before it answers is refused as busy
+                # (GATT error 0x80, seen on a 2015 KICKR), so wait for its answer, briefly, before the next frame
+                settle = f[0] == 0x43
+                if settle:
+                    self._wahoo_wait = (0x43, asyncio.get_running_loop().create_future())
+                try:
+                    if not await self._wahoo_write(f):
+                        return False
+                    if settle:
+                        try:
+                            await asyncio.wait_for(asyncio.shield(self._wahoo_wait[1]), 1.0 * self.backoff)
+                        except asyncio.TimeoutError:
+                            pass  # no answer: firmware that doesn't indicate; carry on
+                finally:
+                    if settle:
+                        self._wahoo_wait = None
+                if settle:
                     self._wahoo_rider = f
             if want.get("k") != "sim":
                 self._wahoo_rider = None  # back to grade later: the setup goes again (it starts simulation mode)

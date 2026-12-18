@@ -216,3 +216,29 @@ def test_tacx_fec_trainer(rig):
     c.notify[ftms.TACX_TX](None, bytearray(frame[:6]))   # split across notifications
     c.notify[ftms.TACX_TX](None, bytearray(frame[6:]))
     assert (h.r.power, h.r.cadence) == (250, 91)
+
+
+def test_kickr_grade_waits_for_the_simulation_setup_answer(rig):
+    """A 2015 KICKR refused a grade sent right after the setup (GATT error 0x80, busy): the grade waits for
+    the setup's answer (01 43), and still goes when a trainer never answers."""
+    h, ble, gatt = rig
+    gatt["KK"] = services((ftms.CPS_SERVICE, [CPS_M, WAHOO]))
+    h.backoff = 1.0  # the answer wait is a real second here
+    h.want({"k": "erg", "w": 180})
+    h.connect("trainer", "KK", "KICKR 1A2B")
+    until(lambda: h.mode == "ble", "connected")
+    c = client(ble, "KK")
+    until(lambda: ftms.wahoo_erg(180) in c.writes, "ERG target")
+    h.settings = lambda: {"weight": 70}
+    rider = ftms.wahoo_rider(79, 0.004, 0.51)
+    h.want({"k": "sim", "g": 3})
+    until(lambda: rider in c.writes, "setup")
+    time.sleep(0.3)
+    assert ftms.wahoo_grade(3) not in c.writes  # held back until the KICKR answers
+    h._loop.call_soon_threadsafe(c.notify[WAHOO], None, bytearray(b"\x01\x43"))
+    until(lambda: ftms.wahoo_grade(3) in c.writes, "grade after the answer", t=0.5)
+    # a trainer that never answers: the grade still goes, about a second later
+    h.want({"k": "erg", "w": 150})
+    until(lambda: ftms.wahoo_erg(150) in c.writes, "ERG 150")
+    h.want({"k": "sim", "g": 2})
+    until(lambda: ftms.wahoo_grade(2) in c.writes, "grade without an answer", t=3)
