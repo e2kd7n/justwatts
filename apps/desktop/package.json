@@ -15,7 +15,9 @@
     "e2e": "node e2e/smoke.mjs",
     "dist": "node scripts/build-web.mjs && electron-builder --publish never",
     "dist:win": "node scripts/build-web.mjs && electron-builder --win --publish never",
-    "dist:mac": "node scripts/build-web.mjs && electron-builder --mac --publish never"
+    "dist:mac": "node scripts/build-web.mjs && electron-builder --mac --publish never",
+    "local": "electron src/local.js",
+    "local:debug": "electron src/local.js --debug-devices"
   },
   "dependencies": {
     "electron-updater": "6.8.10"

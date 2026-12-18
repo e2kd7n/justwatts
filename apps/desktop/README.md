@@ -19,6 +19,18 @@ stays awake during a ride.
   page shows "Update ready / Restart" when no ride is running. Never restarts mid-ride.
 - Closing the window during a ride asks first. The ride is saved either way and resumes on the next launch.
 
+## Local mode (ANT+, KICKR and Tacx without FTMS)
+
+`npm run local` opens the local server's app instead of the website's: the app starts `justwatts serve` (Python) and
+shows its page. That brings what only the local server has: ANT+ power meters and HR straps through a USB stick,
+trainers without FTMS (Wahoo KICKR's own protocol, Tacx FE-C), Settings > Sensors (which device each reading comes
+from) and the device debug log (`npm run local:debug`, or the switch in Settings > Sensors; a local file, never
+uploaded; "Show folder" opens it). No account: rides and settings stay in `~/.justwatts` (or `JUSTWATTS_DATA`).
+
+Python: `JUSTWATTS_PYTHON`, else the repo's `.venv`, else `py -3` / `python3` / `python`, with `pip install -e ".[ant]"`
+done in the repo. Port 8765 when free. The server's output goes to `local-server.log` in the app's data folder
+(`%APPDATA%\Just Watts Local` on Windows). Keep-awake and the close prompt follow the ride, as in the website build.
+
 ## Build and run locally
 
 Needs Node 22+ and Python 3.
