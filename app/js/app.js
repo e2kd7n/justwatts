@@ -689,8 +689,22 @@ function renderRide() {
   const cwDraw = V.cw && V.el > V.cw.total ? { ...V.cw, total: V.el * 1.02 } : V.cw;
   courses.renderRide(S.ride.course);  // first: Map focus may move the chart
   if ($('#v-ride').classList.contains('on')) drawChart($('#rideChart'), { cw: cwDraw, ftp: V.ftp, samples, el: V.el, k: kk });
+  alignBar(V.cw && V.el < V.cw.total ? stepAt(V.cw, V.el) : null);
   wake(V.started);
   renderAdjust(); renderUndo();
+}
+// The interval bar sits right under the current interval's block on the chart, its track spanning
+// that block and filling to the chart's playhead. Floating HUD or no chart: a full-width bar as before.
+function alignBar(at) {
+  const bar = $('#ivBar').parentElement, cv = $('#rideChart'), g = chartOpts.get(cv)?.geom;
+  if (!at || !g || $('#rideOn')?.classList.contains('hud') || !cv.offsetWidth) {
+    bar.style.marginLeft = bar.style.width = bar.style.justifySelf = $('#ivBar').style.transition = ''; return;
+  }
+  const x0 = cv.getBoundingClientRect().left + g.L + (V.el - at.into) / g.total * g.pw;
+  bar.style.justifySelf = 'start';
+  bar.style.marginLeft = Math.round(x0 - bar.parentElement.getBoundingClientRect().left) + 'px';
+  bar.style.width = Math.max(4, Math.round(at.s.d / g.total * g.pw)) + 'px';
+  $('#ivBar').style.transition = at.s.d < 10 ? 'none' : '';  // a few seconds: no smooth fill, it just steps
 }
 // on a course, grade mode follows the road; +/- adds an offset to it
 const gearText = () => { const n = S?.devices?.gear ?? 12; return n !== 12 || S?.devices?.shifter_state === 'connected' ? ` · gear ${n}` : ''; };
