@@ -92,6 +92,7 @@ class DeviceHub:
         self.calibration: dict | None = None  # last power meter zero offset request and its answer
         self.tproto: str | None = None  # trainer protocol: ftms | wahoo (KICKR before FTMS) | cps (power only, no control)
         self._wahoo_rider: bytes | None = None  # last simulation setup sent to a Wahoo trainer
+        self._fec_wind: bytes | None = None     # last wind page sent to a Tacx FE-C trainer
         self._tcrank, self._twheel = ftms.CrankCadence(), ftms.WheelSpeed()
         self.gear = ftms.NEUTRAL_GEAR   # virtual gear, applied to grade commands
         self.shift_net = 0              # shifter presses while not riding by grade: the engine turns them into +/-
@@ -315,7 +316,9 @@ class DeviceHub:
                 note = None
                 if kind == "trainer" and svc not in uuids:
                     # trainers before FTMS: a KICKR (Wahoo control in its Cycling Power service), or power only
-                    if ftms.CPS_SERVICE in uuids or name.upper().startswith(("KICKR", "WAHOO KICKR")):
+                    if ftms.TACX_SERVICE in uuids:
+                        note = "Tacx FE-C"
+                    elif ftms.CPS_SERVICE in uuids or name.upper().startswith(("KICKR", "WAHOO KICKR")):
                         note = "Wahoo or power only" if ftms.CPS_SERVICE in uuids else "Wahoo"
                     else:
                         continue
@@ -650,11 +653,13 @@ class DeviceHub:
             return "ftms"
         if ftms.FTMS_SERVICE in uuids:
             return "ftms"
+        if ftms.TACX_SERVICE in uuids:
+            return "fec"
         if ftms.WAHOO_TRAINER in chars:
             return "wahoo"
         if ftms.CPS_SERVICE in uuids:
             return "cps"
-        raise RuntimeError("no trainer service (FTMS, Wahoo or Cycling Power) on this device")
+        raise RuntimeError("no trainer service (FTMS, Tacx FE-C, Wahoo or Cycling Power) on this device")
 
     async def _connect_legacy(self, c, proto: str) -> None:
         """A trainer without FTMS: data from Cycling Power; control (Wahoo) through Wahoo's characteristic."""
@@ -681,7 +686,23 @@ class DeviceHub:
                 vals["speed"] = self._twheel.kmh if kmh is None else kmh
             self._update("trainer", vals)
 
-        await c.start_notify(ftms.CPS_MEASUREMENT, on_cps)
+        if proto == "fec":
+            parser = antp.Parser()
+
+            def on_fec(_s, data):
+                if c is not self._tclient:
+                    return
+                for mid, p in parser.feed(bytes(data)):
+                    if mid in (antp.MSG_BROADCAST, antp.MSG_ACKNOWLEDGED) and len(p) >= 9:
+                        d = ftms.parse_fec_page(bytes(p[1:9]))
+                        vals = {"power": d.get("power"), "cadence": d.get("cadence"), "speed": d.get("speed_kmh"), "hr": d.get("hr")}
+                        vals = {k: v for k, v in vals.items() if v is not None}
+                        if vals:
+                            self._update("trainer", vals)
+            await c.start_notify(ftms.TACX_TX, on_fec)
+            self._fec_wind = None
+        else:
+            await c.start_notify(ftms.CPS_MEASUREMENT, on_cps)
         if proto == "wahoo":
             await c.start_notify(ftms.WAHOO_TRAINER, lambda _s, _d: None)  # command answers come as indications
             try:  # some firmware wants the unlock; the rest ignore or refuse it
@@ -695,7 +716,8 @@ class DeviceHub:
         if self.mode != "sim":
             self.mode = "ble"
         self.stats["connects"] += 1
-        self.log(f"trainer connected: {self.trainer.get('name')} ({'Wahoo control' if proto == 'wahoo' else 'power only, no control'})")
+        how = {"wahoo": "Wahoo control", "fec": "Tacx FE-C"}.get(proto, "power only, no control")
+        self.log(f"trainer connected: {self.trainer.get('name')} ({how})")
         await self._pump()
 
     def _mass(self) -> float:
@@ -727,6 +749,20 @@ class DeviceHub:
     async def _send_trainer(self, want: dict) -> bool:
         if self.tproto == "cps":
             return True  # no control on this trainer: nothing to send
+        if self.tproto == "fec":
+            for f in ftms.fec_commands(want, self.gear, self._fec_wind):
+                c = self._tclient
+                if c is None or not c.is_connected:
+                    return False
+                try:
+                    self.stats["cp_writes"] += 1
+                    await asyncio.wait_for(c.write_gatt_char(ftms.TACX_RX, f, response=False), 5)
+                except Exception as e:  # noqa: BLE001
+                    self.log(f"Tacx write failed: {e}")
+                    return False
+                if f[4] == 0x32:
+                    self._fec_wind = f
+            return True
         if self.tproto == "wahoo":
             for f in ftms.wahoo_commands(want, self.gear, self._mass(), self._wahoo_rider):
                 if not await self._wahoo_write(f):

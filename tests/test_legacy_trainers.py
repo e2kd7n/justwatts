@@ -181,3 +181,38 @@ def test_trainer_scan_lists_kickrs_without_ftms(rig):
     ble.advertise("HR", "HRM", [ftms.HR_SERVICE])
     got = {d["name"]: d.get("note") for d in h.scan("trainer", 0.1)}
     assert got == {"Zwift Hub": "FTMS", "KICKR 1234": "Wahoo or power only", "KICKR 9": "Wahoo"}
+
+
+# ---------- Tacx FE-C over Bluetooth ----------
+def test_fec_frames():
+    f = ftms.fec_target_power(200)
+    assert f[:4] == bytes([0xA4, 9, 0x4F, 5]) and f[4:12] == bytes([0x31, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x20, 0x03])
+    ck = 0
+    for b in f[:-1]:
+        ck ^= b
+    assert f[-1] == ck and len(f) == 13
+    assert ftms.fec_track(0)[4:12] == bytes([0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0x20, 0x4E, 80])  # 20000, Crr 0.004
+    assert ftms.fec_track(-5)[9:11] == struct.pack("<H", 19500)
+    assert ftms.fec_wind(0.51)[4:12] == bytes([0x32, 0xFF, 0xFF, 0xFF, 0xFF, 51, 127, 100])
+    assert ftms.fec_resistance(12.5)[11] == 100
+    assert ftms.parse_fec_page(bytes([0x19, 7, 88, 0, 0, 0x2C, 0x31, 0])) == {"cadence": 88, "power": 300}
+    assert ftms.parse_fec_page(bytes([0x10, 25, 0, 0, 0x10, 0x27, 140, 0])) == {"speed_kmh": 36.0, "hr": 140}
+
+
+def test_tacx_fec_trainer(rig):
+    from justwatts import ant
+    h, ble, gatt = rig
+    gatt["TX"] = services((ftms.TACX_SERVICE, [ftms.TACX_TX, ftms.TACX_RX]), (ftms.CPS_SERVICE, [CPS_M]))
+    h.want({"k": "erg", "w": 210})
+    h.connect("trainer", "TX", "Tacx Neo 2")
+    until(lambda: h.mode == "ble", "connected")
+    c = client(ble, "TX")
+    until(lambda: ftms.fec_target_power(210) in c.writes, "ERG")
+    assert h.tproto == "fec"
+    h.want({"k": "sim", "g": 3})
+    until(lambda: ftms.fec_track(3) in c.writes, "grade")
+    assert ftms.fec_wind(0.51) in c.writes
+    frame = ant.message(ant.MSG_BROADCAST, [5, 0x19, 1, 91, 0, 0, 0xFA, 0x00, 0])
+    c.notify[ftms.TACX_TX](None, bytearray(frame[:6]))   # split across notifications
+    c.notify[ftms.TACX_TX](None, bytearray(frame[6:]))
+    assert (h.r.power, h.r.cadence) == (250, 91)

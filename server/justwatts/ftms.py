@@ -319,3 +319,70 @@ def cp_response_needs_control(data: bytes) -> bool:
     """True when the trainer answered 'control not permitted' (it lost or never gave us control)."""
     v = bytes(data)
     return len(v) >= 3 and v[0] == OP_RESPONSE and v[2] == RESULT_CONTROL_NOT_PERMITTED
+
+
+# ---------- Tacx FE-C over Bluetooth (Neo, Flux, Vortex/Bushido Smart before FTMS) ----------
+# ANT+ FE-C pages carried in ANT serial frames over Tacx's UART service. As GoldenCheetah: commands are
+# acknowledged-data frames on channel 5, written without response; data comes as broadcast frames.
+TACX_SERVICE = "6e40fec1-b5a3-f393-e0a9-e50e24dcca9e"
+TACX_TX = "6e40fec2-b5a3-f393-e0a9-e50e24dcca9e"   # notify: trainer -> app
+TACX_RX = "6e40fec3-b5a3-f393-e0a9-e50e24dcca9e"   # write: app -> trainer
+FEC_CHANNEL = 5
+
+
+def _fec_frame(page: list[int]) -> bytes:
+    from .ant import MSG_ACKNOWLEDGED, message
+    return message(MSG_ACKNOWLEDGED, [FEC_CHANNEL, *page])
+
+
+def fec_target_power(watts: float) -> bytes:
+    v = max(0, min(4000, int(round(watts)))) * 4  # 0.25 W
+    return _fec_frame([0x31, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, v & 255, v >> 8])
+
+
+def fec_track(grade_pct: float, crr: float = 0.004) -> bytes:
+    g = max(0, min(40000, int(round((grade_pct + 200) * 100))))  # 0.01 %, offset -200 %
+    c = max(0, min(254, int(round(crr / 0.00005))))
+    return _fec_frame([0x33, 0xFF, 0xFF, 0xFF, 0xFF, g & 255, g >> 8, c])
+
+
+def fec_wind(cw: float = 0.51, wind_kmh: float = 0.0) -> bytes:
+    k = max(0, min(186, int(round(cw * 100))))  # kg/m x100
+    w = max(0, min(254, int(round(wind_kmh + 127))))
+    return _fec_frame([0x32, 0xFF, 0xFF, 0xFF, 0xFF, k, w, 100])  # drafting factor 1.00
+
+
+def fec_resistance(level: float) -> bytes:
+    """Basic resistance: the app's level 0..25 as 0..100 % in 0.5 % steps."""
+    return _fec_frame([0x30, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, max(0, min(200, int(round(level / 25 * 200))))])
+
+
+def fec_commands(cmd: dict, gear: int, sent_wind: bytes | None) -> list[bytes]:
+    if cmd["k"] == "erg":
+        return [fec_target_power(cmd["w"])]
+    if cmd["k"] == "res":
+        return [fec_resistance(cmd["r"])]
+    k = gear_factor(gear)
+    wind = fec_wind(0.51 * k ** 3)
+    g = max(GRADE_MIN, min(GRADE_MAX, cmd["g"] * k))
+    return ([wind] if wind != sent_wind else []) + [fec_track(g, 0.004 * k)]
+
+
+def parse_fec_page(page: bytes) -> dict:
+    """FE-C data page -> {power?, cadence?, speed_kmh?, hr?}: 0x19 trainer data, 0x10 general FE data."""
+    out: dict = {}
+    if len(page) < 8:
+        return out
+    if page[0] == 0x19:
+        if page[2] != 0xFF:
+            out["cadence"] = page[2]
+        out["power"] = page[5] | (page[6] & 0x0F) << 8
+        if out["power"] == 0xFFF:
+            del out["power"]
+    elif page[0] == 0x10:
+        sp = page[4] | page[5] << 8
+        if sp != 0xFFFF:
+            out["speed_kmh"] = round(sp / 1000 * 3.6, 2)
+        if page[6] not in (0, 0xFF):
+            out["hr"] = page[6]
+    return out

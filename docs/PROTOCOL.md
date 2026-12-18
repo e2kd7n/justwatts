@@ -256,8 +256,12 @@ maps SteadyState, Ramp/Warmup/Cooldown, IntervalsT, FreeRide/MaxEffort.
 
 After connecting, the server picks the trainer's protocol from its GATT services: FTMS if present; else Wahoo's
 trainer characteristic `a026e005-0a7d-4ab3-97fa-f1500f9feb8b` in the Cycling Power service (KICKR before FTMS);
-else Cycling Power alone (power, cadence and speed, no control). `devices.trainer_protocol`: `ftms`, `wahoo`, `cps`.
+else Cycling Power alone (power, cadence and speed, no control). `devices.trainer_protocol`: `ftms`, `fec`, `wahoo`, `cps`.
 
+- Tacx FE-C (service `6e40fec1-b5a3-f393-e0a9-e50e24dcca9e`, before Wahoo): ANT frames over BLE, data pages
+  `0x19` (cadence, 12-bit power) and `0x10` (speed, HR) notified on `...fec2`; commands are acknowledged-data frames on
+  channel 5 written to `...fec3` without response: target power `0x31` (0.25 W), track `0x33` (grade +200 % in
+  0.01 %, Crr in 5e-5), wind `0x32` (Cw x100, wind +127 km/h, drafting 100 %), basic resistance `0x30` (0.5 %).
 - Data: Cycling Power Measurement `0x2A63`: power, wheel revolutions (speed, 2.105 m), crank revolutions (cadence).
 - Wahoo commands (written with response, answers by indication; as GoldenCheetah's BT40Device): after connect,
   optional unlock `20 EE FC`, wheel circumference `48 <u16 mm x10>`, wind `47 <u16 (m/s + 32.768) x1000>`. ERG
