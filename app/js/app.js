@@ -481,7 +481,7 @@ function setStatus() {
 // kind of data it gives (accent: that reading is recorded from this device). Hover a symbol for its live value.
 const DEV_ICON = {
   fan: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4C9 5 10 3 12.5 3.5s1.8 3.4-1 5.3M11.4 10.8c3.4 1 4.6 2.9 3 4.8s-3.9.3-4.3-3M8.4 10.5c-2.5 2.6-4.8 2.6-5.3.2s2.1-3.4 4.8-1.8"/>',
-  control: '<path d="M12.5 1.5L1.5 18.5h17z"/><circle cx="10.2" cy="13.8" r="3.6"/><circle cx="10.2" cy="13.8" r=".8"/>',  // a wheel in a trainer's A-frame, a little left of centre
+  control: '<circle cx="11.5" cy="8" r="6"/><circle cx="11.5" cy="8" r=".9"/><path d="M11.5 8L5 17.5M11.5 8l-2 9.5M12.5 17.5h-10"/>',  // a wheel on a trainer stand, the stand to its left
   power: '<path d="M11 2.5L4.5 11h5l-1 6.5L15 9h-5z"/>',
   cadence: '<path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9"/><path d="M14.5 3v3.5H11"/>',
   speed: '<path d="M3.5 14a6.5 6.5 0 1 1 13 0"/><path d="M10 14l3-4"/>',
