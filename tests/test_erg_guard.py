@@ -210,3 +210,13 @@ def test_power_match_stays_within_bounds(tmp_path):
     r, step = _match_rig(tmp_path, meter=1.5)  # a meter far off (wrong one paired?): limited to 15 %
     r.ride("20m 100%")
     assert step(25)["w"] == round(200 * RideEngine.MATCH_RANGE[0])
+
+
+def test_recorded_power_as_measured_or_averaged(tmp_path):
+    """Display smoothing is the page's; recordPower decides what goes in the ride file: as measured by default."""
+    for win, want in ((0, 300), (3, 200), (5, 160)):
+        r = Rig(tmp_path / str(win), {"recordPower": win})
+        r.ride("20m 100%")
+        for p in (100, 100, 100, 200, 300):
+            r.tick(1, power=p)
+        assert r.e.ride.samples[-1][2] == want, win

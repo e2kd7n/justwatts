@@ -1177,7 +1177,14 @@ class RideEngine:
     def _record(self):
         self._note_sensors()
         r, d = self.ride, self.hub.r
-        x = [self._timestamp(r), round(r.el, 1), round(d.power), round(d.cadence), self._hr_now(),
+        # recordPower: 0 records each second as measured (default); 3, 5 or 10 records a rolling mean of that many
+        try:
+            win = int((self.settings() or {}).get("recordPower") or 0)
+        except (TypeError, ValueError):
+            win = 0
+        self._rec_hist = (getattr(self, "_rec_hist", []) + [d.power])[-10:]
+        pw = _mean(self._rec_hist[-win:]) if win in (3, 5, 10) else d.power
+        x = [self._timestamp(r), round(r.el, 1), round(pw), round(d.cadence), self._hr_now(),
              round(d.speed, 2), self.cur_target() or 0]
         if r.course:  # virtual speed, then altitude and distance on the course
             x[5] = math.floor(r.cs["v"] * 360 + 0.5) / 100

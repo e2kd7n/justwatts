@@ -573,7 +573,7 @@ SETTINGS_DEFAULTS = {"ftp": 200, "weight": 0, "beeps": True, "autoGarmin": False
                      "hrZonesSrc": None, "cadRange": [85, 95], "afterWorkout": "grade0", "ftpSrc": None, "profileImported": False,
                      "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True,
                      "src": {"power": "auto", "cadence": "auto", "hr": "auto"}, "debugDevices": False,
-                     "ergRelease": True, "ergReleaseRpm": 55, "ergResumeRpm": 70, "ergLead": "auto", "ergMatch": False,
+                     "ergRelease": True, "ergReleaseRpm": 55, "ergResumeRpm": 70, "ergLead": "auto", "ergMatch": False, "recordPower": 0,
                      "fanMode": "hr", "fanLevel": 50, "fanHr": [100, 165], "fanMin": 20}
 
 
@@ -729,6 +729,8 @@ class AppServer(ThreadingHTTPServer):
                         continue
                     if not 40 <= v[0] < v[1] <= 230:
                         continue
+                if k == "recordPower" and v not in (0, 3, 5, 10):
+                    continue
                 if k == "ergLead" and v != "auto":
                     try:
                         v = round(float(v), 1)

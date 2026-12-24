@@ -854,8 +854,19 @@ function testGuide() {
 let wakeLock = null;
 async function wake(on) { try { if (on && !wakeLock && navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; } } catch {} }
 
+// Power smoothing (display only, this device): the tile and the ride chart show a rolling mean of the
+// last 3, 5 or 10 s. What is recorded and uploaded is every second as measured.
+const smoothS = () => { const v = +(localStorage.getItem('hw.powerSmooth') || 3); return [3, 5, 10].includes(v) ? v : 3; };
+const pHist = [];  // [ride second, power] as the stream delivers them
+function smoothPower(live) {
+  const t = Math.floor(S?.ride?.el ?? Date.now() / 1000), w = smoothS();
+  if (!pHist.length || pHist.at(-1)[0] !== t) pHist.push([t, live.power ?? 0]); else pHist.at(-1)[1] = live.power ?? 0;
+  while (pHist.length && pHist[0][0] <= t - w) pHist.shift();
+  if (pHist.length > w) pHist.splice(0, pHist.length - w);
+  return w === 3 || !pHist.length ? live.power_3s || 0 : Math.round(pHist.reduce((a, x) => a + x[1], 0) / pHist.length);
+}
 function renderLive() {
-  const live = S?.live || {}, p3 = live.power_3s || 0;
+  const live = S?.live || {}, p3 = smoothPower(live);
   $('#lP').textContent = p3;
   const pfb = S?.devices?.sources?.fallback?.power, pu = S?.devices?.sources?.used?.power;
   $('#lPs').textContent = pfb ? `from ${pu === 'power' ? 'power meter' : pu === 'trainer' ? 'trainer' : 'nothing'}` : settings.weight > 0 ? (p3 / settings.weight).toFixed(1) + ' W/kg' : '';
@@ -929,7 +940,7 @@ function renderRide() {
   $('#rClock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const cwDraw = V.cw && V.el > V.cw.total ? { ...V.cw, total: V.el * 1.02 } : V.cw;
   courses.renderRide(S.ride.course);  // first: Map focus may move the chart
-  if ($('#v-ride').classList.contains('on')) drawChart($('#rideChart'), { cw: cwDraw, ftp: V.ftp, samples, el: V.el, k: kk });
+  if ($('#v-ride').classList.contains('on')) drawChart($('#rideChart'), { cw: cwDraw, ftp: V.ftp, samples, el: V.el, k: kk, smooth: smoothS() });
   wake(V.started);
   renderAdjust(); renderUndo();
 }
@@ -1254,7 +1265,9 @@ async function renderSettings() {
     $('#ergLo').disabled = $('#ergHi').disabled = settings.ergRelease === false;
     $('#ergLead').value = String(settings.ergLead ?? 'auto');
     $('#ergMatch').value = settings.ergMatch === true ? '1' : '0';
-    for (const id of ['#ergRel', '#ergLead', '#ergMatch']) $(id).parentElement.parentElement.style.display = WEB ? 'none' : '';  // the local server's engine only
+    $('#pSmooth').value = String(smoothS());
+    $('#recPow').value = String(settings.recordPower || 0);
+    for (const id of ['#ergRel', '#ergLead', '#ergMatch', '#recPow']) $(id).parentElement.parentElement.style.display = WEB ? 'none' : '';  // the local server's engine only
   }
   $('#gImport').style.display = garminOn ? '' : 'none';
   conn.renderSettings();
@@ -1304,6 +1317,8 @@ if ($('#ergRel')) {
   const rpm = () => { const lo = Math.max(30, Math.min(110, +$('#ergLo').value || 55)), hi = Math.max(lo + 5, Math.min(110, +$('#ergHi').value || 70));
     settings.ergReleaseRpm = lo; settings.ergResumeRpm = hi; $('#ergLo').value = lo; $('#ergHi').value = hi; saveSettings(['ergReleaseRpm', 'ergResumeRpm']); };
   $('#ergLo').onchange = rpm; $('#ergHi').onchange = rpm;
+  $('#recPow').onchange = e => { settings.recordPower = +e.target.value; saveSettings(['recordPower']); };
+  $('#pSmooth').onchange = e => { try { localStorage.setItem('hw.powerSmooth', e.target.value); } catch {} renderLive(); if (V) renderRide(); };
   $('#ergMatch').onchange = e => { settings.ergMatch = e.target.value === '1'; saveSettings(['ergMatch']); };
   $('#ergLead').onchange = e => { const v = e.target.value; settings.ergLead = v === 'auto' ? 'auto' : +v; saveSettings(['ergLead']); };
 }
