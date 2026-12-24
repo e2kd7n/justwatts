@@ -142,6 +142,8 @@ class RideEngine:
         # ERG guard: lets go when cadence sags (no clamp "doom loop"), eases back in, and sends targets early
         # by the trainer's settle time so an effort is felt when the chart says it starts
         self._erg: dict = self._erg_fresh()
+        # power match: ERG holds the power meter's watts, not the trainer's (k = trainer W per power meter W)
+        self._match: dict = {"k": 1.0, "n": 0, "w": None, "since": 0.0, "buf": []}
         self._leads: dict = self._read_leads()
 
     @property
@@ -369,6 +371,44 @@ class RideEngine:
             lo, hi = 55, 70
         return s.get("ergRelease", True) is not False, lo, max(hi, lo + 5)
 
+    MATCH_WIN, MATCH_HOLD = 10.0, 8.0  # seconds measured per correction; settling time after a target change
+    MATCH_RANGE = (0.85, 1.15)  # the most a trainer and a power meter are allowed to disagree
+
+    def _match_live(self, now: float) -> tuple[float, float] | None:
+        """(trainer W, power meter W) now, when power match is on and both are fresh; else None."""
+        if (self.settings() or {}).get("ergMatch") is not True:
+            return None
+        src = getattr(self.hub, "src", None)
+        if not isinstance(src, dict):
+            return None
+        out = []
+        for sid in ("trainer", "power"):
+            t = src.get(sid, {}).get("t", {}).get("power")
+            if t is None or now - t >= 3:
+                return None
+            out.append(float(src[sid]["v"]["power"]))
+        return out[0], out[1]
+
+    def _match_tick(self, now: float) -> None:
+        """Measure how the power meter reads against the trainer while ERG holds a steady target, and correct
+        what is sent so the power meter reads the target. Paused, released, easing in or a fresh target: wait."""
+        m, r, g = self._match, self.ride, self._erg
+        live = self._match_live(now)
+        steady = (live is not None and self.control_mode() in ("k", "w") and not r.paused and not g["released"]
+                  and not g["ramp"] and self.hub.r.cadence > 0 and now - m["since"] >= self.MATCH_HOLD)
+        if not steady or min(live) < 30:
+            m["buf"] = []
+            return
+        m["buf"].append((now, *live))
+        if now - m["buf"][0][0] < self.MATCH_WIN:
+            return
+        tw, pw = sum(x[1] for x in m["buf"]), sum(x[2] for x in m["buf"])
+        m["buf"] = []
+        lo, hi = self.MATCH_RANGE
+        ratio = min(hi, max(lo, tw / pw))
+        m["k"] = round(ratio if m["n"] == 0 else 0.6 * m["k"] + 0.4 * ratio, 4)
+        m["n"] += 1
+
     def _leads_file(self) -> Path:
         return self.data / "erg_lead.json"
 
@@ -409,6 +449,10 @@ class RideEngine:
             if lead and w is not None and r.el + lead < r.total:
                 ahead = self.cur_target(r.el + lead)
                 w = ahead if ahead is not None else w
+        if w is not None and w != self._match["w"]:
+            self._match.update(w=w, since=self.clock(), buf=[])  # a new target: let the trainer settle first
+        if w is not None and self._match_live(self.clock()) is not None:
+            w = round(w * self._match["k"])  # power match: what the trainer must hold for the meter to read w
         ramp = self._erg["ramp"]
         if ramp and w is not None and ramp[1] >= w:
             self._erg["ramp"] = ramp = None  # already at or above the target: take it straight away
@@ -448,6 +492,7 @@ class RideEngine:
                 g.update(released=False, high=0.0, ramp=(now, _mean(self.p_hist) or 0.0))
                 self.log_event(f"ERG BACK at T+{E.fmt_t(r.el)}")
                 self.notice = None
+        self._match_tick(now)
         # settle time: from a new target going out to the power holding near it for two ticks
         st = g["settle"]
         if st and not g["ramp"] and not g["released"]:
@@ -1190,6 +1235,7 @@ class RideEngine:
                 "started": r.started, "paused": r.paused, "auto_paused": r.auto, "elapsed_s": round(r.el), "el": r.el,
                 "ftp": r.ftp, "intensity": r.k, "test": r.test, "target_w": self.cur_target(),
                 "erg_released": self._erg["released"], "erg_lead_s": round(self.erg_lead(), 1),
+                "erg_match": self._match["k"] if self._match_live(self.clock()) is not None else None,
                 "grade": None if r.steps else r.jr["g"], "level": None if r.steps else r.jr.get("r"),
                 "overtime": r.overtime, "after_workout": self.settings().get("afterWorkout", "grade0"),
                 "jr": r.jr, "samples": len(r.samples), "control": self.control_mode(),

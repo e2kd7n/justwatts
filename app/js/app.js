@@ -481,7 +481,7 @@ function setStatus() {
 // kind of data it gives (accent: that reading is recorded from this device). Hover a symbol for its live value.
 const DEV_ICON = {
   fan: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4C9 5 10 3 12.5 3.5s1.8 3.4-1 5.3M11.4 10.8c3.4 1 4.6 2.9 3 4.8s-3.9.3-4.3-3M8.4 10.5c-2.5 2.6-4.8 2.6-5.3.2s2.1-3.4 4.8-1.8"/>',
-  control: '<path d="M4 6h7M14 6h2M4 14h2M9 14h7"/><circle cx="12.5" cy="6" r="1.6"/><circle cx="7.5" cy="14" r="1.6"/>',
+  control: '<circle cx="7.5" cy="7.5" r="6"/><circle cx="7.5" cy="7.5" r="1"/><path d="M7.5 7.5L13.5 11M13.5 11l-3.5 7M13.5 11l3.5 7M9 18h9.5"/>',  // a tall wheel, axle on the trainer's stand to its right
   power: '<path d="M11 2.5L4.5 11h5l-1 6.5L15 9h-5z"/>',
   cadence: '<path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9"/><path d="M14.5 3v3.5H11"/>',
   speed: '<path d="M3.5 14a6.5 6.5 0 1 1 13 0"/><path d="M10 14l3-4"/>',
@@ -503,7 +503,7 @@ function devIcon(sel, transport, cls, label) {  // transport: ble | ant | sim; c
 function devMeta(sel, transport, state, data) {  // data: [[kind, value or null, recorded from here?], ...]
   const icons = data.map(([k, v, rec]) => {
     const t = DEV_WORD[k] + (v != null && v !== '' ? ': ' + v + (DEV_UNIT[k] || '') : '') + (rec ? ' (recorded from this device)' : '');
-    return '<svg viewBox="0 0 20 20" role="img" class="' + (rec ? 'rec' : '') + '" aria-label="' + esc(t) + '"><title>' + esc(t) + '</title>' + DEV_ICON[k] + '</svg>';
+    return '<svg viewBox="0 0 20 20" role="img" class="' + (rec ? 'used' : '') + '" aria-label="' + esc(t) + '"><title>' + esc(t) + '</title>' + DEV_ICON[k] + '</svg>';
   }).join('');
   $(sel).innerHTML = (state ? '<span>' + esc(state) + '</span>' : '') + (icons ? '<span class="di">' + icons + '</span>' : '');
 }
@@ -1253,7 +1253,8 @@ async function renderSettings() {
     $('#ergLo').value = settings.ergReleaseRpm || 55; $('#ergHi').value = settings.ergResumeRpm || 70;
     $('#ergLo').disabled = $('#ergHi').disabled = settings.ergRelease === false;
     $('#ergLead').value = String(settings.ergLead ?? 'auto');
-    for (const id of ['#ergRel', '#ergLead']) $(id).parentElement.parentElement.style.display = WEB ? 'none' : '';  // the local server's engine only
+    $('#ergMatch').value = settings.ergMatch === true ? '1' : '0';
+    for (const id of ['#ergRel', '#ergLead', '#ergMatch']) $(id).parentElement.parentElement.style.display = WEB ? 'none' : '';  // the local server's engine only
   }
   $('#gImport').style.display = garminOn ? '' : 'none';
   conn.renderSettings();
@@ -1303,6 +1304,7 @@ if ($('#ergRel')) {
   const rpm = () => { const lo = Math.max(30, Math.min(110, +$('#ergLo').value || 55)), hi = Math.max(lo + 5, Math.min(110, +$('#ergHi').value || 70));
     settings.ergReleaseRpm = lo; settings.ergResumeRpm = hi; $('#ergLo').value = lo; $('#ergHi').value = hi; saveSettings(['ergReleaseRpm', 'ergResumeRpm']); };
   $('#ergLo').onchange = rpm; $('#ergHi').onchange = rpm;
+  $('#ergMatch').onchange = e => { settings.ergMatch = e.target.value === '1'; saveSettings(['ergMatch']); };
   $('#ergLead').onchange = e => { const v = e.target.value; settings.ergLead = v === 'auto' ? 'auto' : +v; saveSettings(['ergLead']); };
 }
 const cadSave = () => { const lo = +$('#cadLo').value, hi = +$('#cadHi').value; if (lo >= 40 && hi > lo && hi <= 130) { settings.cadRange = [lo, hi]; saveSettings(['cadRange']); } else toast('Cadence range: low < high'); };

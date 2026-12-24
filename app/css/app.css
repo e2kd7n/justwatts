@@ -84,7 +84,7 @@ nav button.on svg{color:var(--acc)}
 .tp svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tp svg text{fill:currentColor;stroke:none;font:italic 800 9px var(--font);letter-spacing:-.2px}
 .tp.on{color:var(--good)}.tp.wait{color:var(--warn)}.tp.sim{color:var(--sim)}.tp.bad{color:var(--bad)}
-.dmeta svg.rec{color:var(--acc)}
+.dmeta svg.used{color:var(--acc)}  /* not .rec: that is the Recommended pill, which shrank these icons to dots */
 .dtx>span.opens{cursor:pointer}.dtx>span.opens:hover{text-decoration:underline}
 #sensBody .srow{padding:10px 0}
 #sensBody .sc select{min-width:200px}

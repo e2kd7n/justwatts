@@ -280,6 +280,9 @@ else Cycling Power alone (power, cadence and speed, no control). `devices.traine
   the rider is already at it). Starting or resuming doesn't count as slow until cadence has reached 70. Pausing asks
   for the light level too, and resuming eases in. `ergRelease: false` turns it off. Event lines
   `ERG RELEASED ...`, `ERG BACK ...`; state `ride.erg_released`.
+- Power match (`ergMatch`, off by default): with a fresh power meter and trainer power, ERG measures their ratio
+  over 10 s windows of a steady target (8 s after each change) and sends target × ratio, so the power meter reads
+  the plan. The ratio is limited to 0.85–1.15 and kept across targets; state `ride.erg_match`.
 - Lead: ERG targets go out `ride.erg_lead_s` ahead of the plan, so the trainer has settled when the chart
   says the step starts. `ergLead`: `"auto"` (each trainer's measured settle time, kept in `erg_lead.json` by
   address; 3 s until measured, 1-6 s) or seconds 0-6. Recorded targets, scoring and the chart keep the

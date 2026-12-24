@@ -573,7 +573,7 @@ SETTINGS_DEFAULTS = {"ftp": 200, "weight": 0, "beeps": True, "autoGarmin": False
                      "hrZonesSrc": None, "cadRange": [85, 95], "afterWorkout": "grade0", "ftpSrc": None, "profileImported": False,
                      "autoStrava": False, "shareBaseUrl": "", "hideVirtualDistance": False, "units": "imperial", "cadOn": True,
                      "src": {"power": "auto", "cadence": "auto", "hr": "auto"}, "debugDevices": False,
-                     "ergRelease": True, "ergReleaseRpm": 55, "ergResumeRpm": 70, "ergLead": "auto",
+                     "ergRelease": True, "ergReleaseRpm": 55, "ergResumeRpm": 70, "ergLead": "auto", "ergMatch": False,
                      "fanMode": "hr", "fanLevel": 50, "fanHr": [100, 165], "fanMin": 20}
 
 
@@ -704,7 +704,7 @@ class AppServer(ThreadingHTTPServer):
                     continue
                 if k == "units" and v not in ("imperial", "metric"):
                     continue
-                if k in ("cadOn", "debugDevices", "ergRelease") and not isinstance(v, bool):
+                if k in ("cadOn", "debugDevices", "ergRelease", "ergMatch") and not isinstance(v, bool):
                     continue
                 if k in ("ergReleaseRpm", "ergResumeRpm"):
                     try:

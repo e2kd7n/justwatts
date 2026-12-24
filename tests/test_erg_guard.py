@@ -159,3 +159,54 @@ def test_a_cadence_dropout_is_not_grinding(rig):
     rig.tick(5)
     assert rig.tick(10, cadence=0, power=200) == {"k": "erg", "w": 200}
     assert not rig.e.state({})["ride"]["erg_released"]
+
+
+def _match_rig(tmp_path, on=True, meter=1.05):
+    """A trainer that holds exactly what it is sent, and a power meter that reads `meter` times the trainer."""
+    r = Rig(tmp_path, {"ergLead": 0, "ergMatch": on})
+    r.hub.src = {"trainer": {"v": {}, "t": {}}, "power": {"v": {}, "t": {}}}
+
+    def step(n=1):
+        for _ in range(n):
+            r.t += 1
+            held = (r.hub.sent[-1].get("w") if r.hub.sent else 0) or 0
+            r.hub.src["trainer"]["v"]["power"], r.hub.src["trainer"]["t"]["power"] = held, r.t
+            r.hub.src["power"]["v"]["power"], r.hub.src["power"]["t"]["power"] = held * meter, r.t
+            d = r.hub.r
+            d.power, d.cadence, d.last = held * meter, 90, r.t
+            r.e.tick(1.0)
+        return r.hub.sent[-1]
+    return r, step
+
+
+def test_power_match_holds_the_power_meters_watts(tmp_path):
+    """Seen on a real ride: the KICKR held 190 W by its own measure while the power2max read ~5 % more. With
+    power match on, the target sent to the trainer is corrected until the power meter reads the plan."""
+    r, step = _match_rig(tmp_path)
+    r.ride("10m 100%, 10m 120%")
+    assert step(5) == {"k": "erg", "w": 200}  # the first seconds: the trainer settles before anything is measured
+    sent = step(20)["w"]
+    assert sent == round(200 / 1.05)  # one 10 s window after settling: corrected in one go
+    assert abs(r.hub.src["power"]["v"]["power"] - 200) <= 1  # the power meter now reads the plan
+    assert r.e.state({})["ride"]["erg_match"] == pytest.approx(1 / 1.05, abs=0.001)
+    r.e.control("skip", {})  # a new target keeps the correction from the start
+    assert step(1)["w"] == round(240 / 1.05)
+
+
+def test_power_match_off_or_without_a_power_meter_sends_the_plan(tmp_path):
+    r, step = _match_rig(tmp_path, on=False)
+    r.ride("20m 100%")
+    assert step(30) == {"k": "erg", "w": 200} and r.e.state({})["ride"]["erg_match"] is None
+    r2, step2 = _match_rig(tmp_path / "b")
+    r2.ride("20m 100%")
+    step2(30)
+    r2.hub.src["power"]["t"].clear()  # the power meter went quiet: the plan's own watts again
+    r2.t += 1
+    r2.e.tick(1.0)
+    assert r2.hub.sent[-1] == {"k": "erg", "w": 200}
+
+
+def test_power_match_stays_within_bounds(tmp_path):
+    r, step = _match_rig(tmp_path, meter=1.5)  # a meter far off (wrong one paired?): limited to 15 %
+    r.ride("20m 100%")
+    assert step(25)["w"] == round(200 * RideEngine.MATCH_RANGE[0])
