@@ -1,5 +1,6 @@
 """Wahoo KICKR Headwind: connect, manual mode then the speed, off; the fan's own reports; the ride engine sets
 the speed from Settings (heart rate, power, speed, a fixed level, off), in steps, and not while stopped."""
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -27,6 +28,11 @@ def rig(tmp_path):
         def __init__(self, address, **kw):
             super().__init__(address, **kw)
             self.services = gatt.get(address)
+            self.responses = []
+
+        async def write_gatt_char(self, uuid, data, response=True):
+            self.responses.append(response)
+            await super().write_gatt_char(uuid, data, response)
     ble.BleakClient = C
     h = DeviceHub(tmp_path / "devices.json", ble_enabled=True, ble=ble, ant_enabled=False, backoff=0.01)
     h.start()
@@ -108,3 +114,41 @@ def test_engine_sets_the_fan_from_settings(tmp_path):
     st["fanMode"] = "off"
     tick()
     assert hub.sets[-1] == 0
+
+
+def test_the_fan_goes_off_when_the_ride_ends(tmp_path):
+    """Asked for after a real ride: ending the ride turns the fan off at once, in every mode, and manual
+    mode doesn't turn it back on afterwards."""
+    for mode in ("hr", "manual", "power"):
+        t = [1000.0]
+        hub, st = Hub(), {"ftp": 200, "fanMode": mode, "fanLevel": 60, "fanHr": [100, 160], "fanMin": 20, "ergLead": 0}
+        e = RideEngine(hub, tmp_path / mode, lambda _l: None, lambda: st, clock=lambda: t[0], wall=lambda: 1.7e9 + t[0])
+        e.control("load", {"workout": {"name": "T", "text": "20m 100%"}})
+        e.control("start", {})
+        for _ in range(5):
+            t[0] += 1
+            hub.r.power, hub.r.hr, hub.r.hr_last, hub.r.last = 200, 150, t[0], t[0]
+            e.tick(1.0)
+        assert hub.sets and hub.sets[-1] > 0, mode
+        e.control("end", {})
+        assert hub.sets[-1] == 0, mode
+        for _ in range(3):
+            t[0] += 1
+            e.tick(1.0)
+        assert hub.sets[-1] == 0, mode  # stays off with no ride open
+
+
+def test_the_fan_reconnects_when_its_control_is_missing_and_writes_without_response(rig):
+    """Seen on a real Headwind: Windows' cached services lacked the control characteristic, so every write
+    failed 'not found'. The connect now checks for it (and reconnects), and writes go without response."""
+    h, ble, gatt = rig
+    gatt["FF"] = services((ftms.HEADWIND_SERVICE, []))  # stale: the control characteristic is missing
+    h.connect("fan", "FF", "HEADWIND 1A2B")
+    time.sleep(0.3)
+    assert h.fan_state != "connected"
+    gatt["FF"] = services((ftms.HEADWIND_SERVICE, [ftms.HEADWIND_CTRL]))  # read fresh on the reconnect
+    until(lambda: h.fan_state == "connected", "fan connected after a reconnect")
+    c = client(ble, "FF")
+    h.fan_set(40)
+    until(lambda: ftms.headwind_speed(40) in c.writes, "speed")
+    assert c.responses and all(r is False for r in c.responses)

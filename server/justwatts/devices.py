@@ -15,6 +15,7 @@ import asyncio
 import json
 import os
 import random
+import sys
 import threading
 import time
 from pathlib import Path
@@ -28,6 +29,14 @@ from .antradio import enabled_by_env as ant_enabled_by_env
 # what each reading can come from, in "auto" order, and how long a value stays fresh
 FIELDS = {"power": (("trainer", "power"), 3.0), "cadence": (("power", "trainer"), 3.0), "hr": (("hr", "trainer"), 5.0)}
 SOURCE_LABEL = {"trainer": "Trainer", "power": "Power meter", "hr": "Heart rate"}
+
+
+def _has_char(client: Any, uuid: str) -> bool:
+    """Whether the connected client's services list the characteristic (True when it can't tell)."""
+    try:
+        return any(str(ch.uuid).lower() == uuid for svc in client.services for ch in svc.characteristics)
+    except Exception:  # noqa: BLE001 - no services list to look at: assume it is there
+        return True
 
 
 def ble_enabled_by_env() -> bool:
@@ -197,6 +206,12 @@ class DeviceHub:
                 for t in list(self._tasks.values()):
                     t.cancel()
                 self._tasks.clear()
+                f = self._fclient
+                try:  # the Headwind keeps blowing after a disconnect: turn it off on the way out
+                    if f is not None and f.is_connected and self._fan_sent:
+                        await asyncio.wait_for(f.write_gatt_char(ftms.HEADWIND_CTRL, ftms.HEADWIND_OFF, response=False), 2)
+                except Exception:  # noqa: BLE001
+                    pass
                 for c in (self._tclient, self._hclient, self._sclient, self._pclient, self._fclient):
                     try:
                         if c is not None:
@@ -789,9 +804,15 @@ class DeviceHub:
                     self.hr_state = "connecting"
         return cb
 
-    def _new_client(self, ble: Any, kind: str, address: str) -> Any:
-        """A Bluetooth client whose notifications and writes go to the device debug log while it is on."""
-        c = ble.BleakClient(address, disconnected_callback=self._lost(kind), timeout=15)
+    def _new_client(self, ble: Any, kind: str, address: str, fresh: bool = False) -> Any:
+        """A Bluetooth client whose notifications and writes go to the device debug log while it is on.
+        fresh: on Windows, read the device's services from the device, not Windows' cache (a stale cache can
+        lack a characteristic: seen with a KICKR Headwind, every write 'not found')."""
+        try:
+            extra = {"winrt": {"use_cached_services": False}} if fresh and sys.platform == "win32" else {}
+            c = ble.BleakClient(address, disconnected_callback=self._lost(kind), timeout=15, **extra)
+        except TypeError:  # a Bluetooth library (or stand-in) without that option
+            c = ble.BleakClient(address, disconnected_callback=self._lost(kind), timeout=15)
         dev = f"{kind}:{address}"
         notify, write = c.start_notify, c.write_gatt_char
 
@@ -1145,9 +1166,12 @@ class DeviceHub:
         """Wahoo KICKR Headwind: manual mode (the app sets the speed), and its state reports."""
         ble = self.ble_module()
         await self._teardown("fan")
-        c = self._new_client(ble, "fan", self.fan["address"])
+        c = self._new_client(ble, "fan", self.fan["address"], fresh=True)
         self._fclient = c
         await c.connect()
+        if not _has_char(c, ftms.HEADWIND_CTRL):
+            await c.disconnect()  # services not read yet or stale: the reconnect reads them again
+            raise RuntimeError("the fan's control characteristic is missing; reconnecting")
 
         def on_state(_s, data):
             if c is self._fclient:
@@ -1178,11 +1202,20 @@ class DeviceHub:
                 frames = [ftms.HEADWIND_OFF]
             else:  # manual mode first (after a connect, or coming from off), then the speed
                 frames = ([ftms.HEADWIND_MANUAL] if not self._fan_sent else []) + [ftms.headwind_speed(want)]
-            for f in frames:
-                await asyncio.wait_for(c.write_gatt_char(ftms.HEADWIND_CTRL, f, response=True), 5)
+            for f in frames:  # the characteristic is write-without-response
+                await asyncio.wait_for(c.write_gatt_char(ftms.HEADWIND_CTRL, f, response=False), 5)
             self._fan_sent = want
+            self._fan_err = None
         except Exception as e:  # noqa: BLE001
-            self.log(f"fan write failed: {e}")
+            msg = str(e)
+            if msg != getattr(self, "_fan_err", None):  # once per different failure, not at every speed change
+                self._fan_err = msg
+                self.log(f"fan write failed: {msg}")
+            if "not found" in msg.lower():
+                try:
+                    await c.disconnect()  # stale services: reconnect and read them again
+                except Exception:  # noqa: BLE001
+                    pass
 
     async def _connect_power(self) -> None:
         """Bluetooth power meter (Cycling Power service): power, and cadence from the crank revolutions."""

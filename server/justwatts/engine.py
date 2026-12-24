@@ -312,14 +312,14 @@ class RideEngine:
     def fan_speed(self) -> int | None:
         """The fan's speed (%) by Settings: off, a fixed level, or following heart rate, power (% of FTP) or
         speed, from the minimum up to 100 %. Following modes run only while riding: stopped is off; a pause holds.
-        None: leave the fan as it is."""
+        Every mode is off with no ride open (a finished ride turns it off). None: leave the fan as it is."""
         s = self.settings() or {}
         mode = s.get("fanMode", "hr")
         r, d = self.ride, self.hub.r
         if mode == "off":
             return 0
         if mode == "manual":
-            return int(s.get("fanLevel", 50))
+            return int(s.get("fanLevel", 50)) if r else 0
         if not r or not r.started:
             return 0
         if r.paused:
@@ -802,6 +802,9 @@ class RideEngine:
         self.hub.want({"k": "sim", "g": 0})
         if hasattr(self.hub, "set_gear"):
             self.hub.set_gear(12)
+        if getattr(self.hub, "_wanted", {}).get("fan") and hasattr(self.hub, "fan_set"):
+            self.hub.fan_set(0)  # the ride is over: the fan goes off now, not at the next tick
+            self._fan_last, self._fan_at = 0, self.clock()
         self.clear_saved()
         if len(r.samples) < 10:
             self.notice = "Ride too short, not saved"
