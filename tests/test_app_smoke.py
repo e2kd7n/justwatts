@@ -167,5 +167,6 @@ def test_page_integrations_and_upload_panel(node, srv):
     assert out["fallback"] and out["settingsReconnect"]
     # Today: the planned ride from intervals.icu, ridden in one click
     assert out["today"] and out["loaded"]["name"] == "Tempo" and "10m" in out["loaded"]["text"]
+    assert out["refreshShown"] and out["refetched"]  # Refresh planned fetches the calendar again
     assert not out["leak"]
     assert [c for c in fake.calls if c[0] == "POST"]  # the upload went to the stub, never a real service

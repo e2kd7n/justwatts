@@ -42,7 +42,9 @@ const mem = new Map();
 globalThis.localStorage = { getItem: k => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
 
 const posts = [];
+let plannedGets = 0;
 globalThis.fetch = (path, opt = {}) => {
+  if (String(path).startsWith('/api/integrations/planned')) plannedGets++;
   const headers = { ...(opt.headers || {}) };
   if (opt.method === 'POST') { headers.Origin = BASE; posts.push({ path, body: typeof opt.body === 'string' ? JSON.parse(opt.body) : '(binary)' }); }
   else headers['Sec-Fetch-Site'] = 'same-origin';  // what a browser adds to the page's own GET (it sends no Origin)
@@ -179,6 +181,9 @@ if (MODE === 'connect') {
   await until(() => made.some(e => e.className === 'lrow today'), 'today row');
   const today = made.findLast(e => e.className === 'lrow today');
   out.today = String(today.innerHTML).includes('Tempo') && String(today.innerHTML).includes('intervals.icu') && String(today.innerHTML).includes('>Today<');
+  out.refreshShown = $('#btnPlanned').hidden === false;  // a calendar service is connected
+  const n0 = plannedGets; await $('#btnPlanned').onclick();
+  out.refetched = plannedGets === n0 + 1 && String($('#toast').textContent) === '1 planned for today';
   today.querySelector('[data-a=ride]').onclick();
   await until(() => S().ride?.name === 'Tempo', 'planned ride loaded');
   out.loaded = { name: S().ride.name, text: S().ride.text };

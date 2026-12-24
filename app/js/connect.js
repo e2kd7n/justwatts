@@ -591,7 +591,7 @@ export function createConnect({ $, F, WEB, toast, fitOf, downloadFit, onPlanned 
   $('#sNudgeX').onclick = () => { try { localStorage.setItem('hw.garminNudge', '"off"'); } catch {} $('#sNudge').style.display = 'none'; };
 
   const self = {
-    load, renderSettings, renderSummary, afterRide, loadPlanned, openPanel, closePanel, openForm, state: st, importer: IM,
+    load, renderSettings, renderSummary, afterRide, loadPlanned, hasPlanned: () => anyPlanned(), openPanel, closePanel, openForm, state: st, importer: IM,
     openImport: svc => IM.open(svc), offerImport: () => IM.offer(),
     openConnectServices: async () => { await load(); openPanel('connect'); },
     escape: () => { if ($('#connModal').classList.contains('on')) { closeForm(); return true; } if ($('#upPanel').classList.contains('on')) { closePanel(); return true; } return false; },

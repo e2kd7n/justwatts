@@ -119,6 +119,13 @@ function hoverable(cv) {
 }
 hoverable($('#rideChart')); hoverable($('#sumChart'));
 // integrations: Settings > Integrations, the Upload panel, Today's planned rides (connect.js)
+// Refresh planned: the list is fetched once a day; a ride added to the calendar later shows after this
+$('#btnPlanned').onclick = async () => {
+  const b = $('#btnPlanned'); b.disabled = true;
+  try { const l = await conn.loadPlanned(true); toast(l.length ? `${l.length} planned for today` : 'Nothing planned for today'); }
+  catch { toast("Couldn't reach your calendar"); }
+  finally { b.disabled = false; }
+};
 const conn = createConnect({ $, F, WEB, toast,
   fitOf: async id => {  // web: the FIT the page posts to the integration functions
     const r = await (await F('/api/rides/' + id)).json(), data = await B.exportFile(id, 'fit'); if (!data || !r?.samples) return null;
@@ -127,7 +134,7 @@ const conn = createConnect({ $, F, WEB, toast,
       local: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` };
   },
   downloadFit: id => fileLink('fit', id),
-  onPlanned: list => { planned = list; if ($('#v-workouts').classList.contains('on') && wkTab === 'workouts') renderLib(); },
+  onPlanned: list => { planned = list; $('#btnPlanned').hidden = !conn.hasPlanned(); if ($('#v-workouts').classList.contains('on') && wkTab === 'workouts') renderLib(); },
   stravaSetup: () => { const d = $('#stOwnBox'); d.open = true; d.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); },
   // import (connect.js + importer.js): profile values into settings, past rides into History (never uploaded back)
   settings: () => settings,
