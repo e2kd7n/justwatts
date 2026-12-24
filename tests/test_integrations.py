@@ -546,3 +546,17 @@ def test_after_ride_never_raises(tmp_path):
     g.status = lambda: (_ for _ in ()).throw(RuntimeError("boom"))
     h.runner.enqueue = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
     assert h.after_ride("r1") == []
+
+
+def test_garmin_forwarding_to_intervals_icu_is_offered(tmp_path):
+    """A rider whose Garmin account sends rides to intervals.icu can say so: the question offers it, and
+    intervals.icu then gets no direct upload (a duplicate warning if turned on anyway)."""
+    h, g, tpc, icuc = make_hub(tmp_path)
+    assert {"id": "intervals", "label": "intervals.icu"} in h.connect("garmin", {})["question"]["options"]
+    h.set_syncs_to(["intervals"])
+    rows = {r["id"]: r for r in h.list()}
+    assert rows["intervals"]["synced_by_garmin"] and rows["garmin"]["recommended_reason"] == "Garmin also sends your rides to intervals.icu."
+    h.set_auto("garmin", True)
+    assert h.after_ride("r1") == ["garmin"]
+    h.set_auto("intervals", True)
+    assert {r["id"]: r for r in h.list()}["intervals"]["duplicate_risk"]

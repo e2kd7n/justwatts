@@ -198,7 +198,7 @@ export function createConnect({ $, F, WEB, toast, fitOf, downloadFit, onPlanned 
       if (r.ok) st.rows = r.body.integrations; refresh();
     }
   }
-  const SYNC_Q = { text: 'Garmin also sends rides to', options: [{ id: 'strava', label: 'Strava' }, { id: 'trainingpeaks', label: 'TrainingPeaks' }, { id: 'other', label: 'other' }] };
+  const SYNC_Q = { text: 'Garmin also sends rides to', options: [{ id: 'strava', label: 'Strava' }, { id: 'trainingpeaks', label: 'TrainingPeaks' }, { id: 'intervals', label: 'intervals.icu' }, { id: 'other', label: 'other' }] };
   const FALLBACK_ROWS = Object.keys(MANUAL).map(id => ({ id, name: NAMES[id], manual: MANUAL[id], connected: false, manual_only: true }));
 
   /* ---------- connect forms (one dialog, a step at a time) ---------- */

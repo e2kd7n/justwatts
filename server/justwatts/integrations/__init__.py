@@ -25,7 +25,7 @@ GARMIN_REASON_SYNCS = "Garmin also sends your rides to {names}."
 SYNC_OPTIONS = ("strava", "trainingpeaks", "intervals", "other")  # what Garmin Connect can forward rides to
 SYNC_QUESTION = {"id": "garmin_syncs", "text": "Does your Garmin account already send rides to:",
                  "options": [{"id": "strava", "label": "Strava"}, {"id": "trainingpeaks", "label": "TrainingPeaks"},
-                             {"id": "other", "label": "other"}]}
+                             {"id": "intervals", "label": "intervals.icu"}, {"id": "other", "label": "other"}]}
 DUP_WARNING = "Garmin already syncs to {name}. Uploading to both makes duplicates."
 FIT_LABEL = "upload the .fit file manually"
 

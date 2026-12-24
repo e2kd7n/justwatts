@@ -16,7 +16,7 @@ const MANUAL_ONLY = { strava: 'Strava', coros: 'COROS', polar: 'Polar', suunto: 
 const GARMIN_REASON = 'Uploads here can sync on to apps you link in Garmin Connect.';
 const SYNC_OPTIONS = ['strava', 'trainingpeaks', 'intervals', 'other'];
 const SYNC_QUESTION = { id: 'garmin_syncs', text: 'Does your Garmin account already send rides to:',
-  options: [{ id: 'strava', label: 'Strava' }, { id: 'trainingpeaks', label: 'TrainingPeaks' }, { id: 'other', label: 'other' }] };
+  options: [{ id: 'strava', label: 'Strava' }, { id: 'trainingpeaks', label: 'TrainingPeaks' }, { id: 'intervals', label: 'intervals.icu' }, { id: 'other', label: 'other' }] };
 const FIT_LABEL = 'upload the .fit file manually';
 const RIDE_RE = /^[\w-]{1,80}$/;
 const IMPORTED_RE = /^imp-/;  // rides brought in by an import never go back out
