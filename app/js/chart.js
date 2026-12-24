@@ -27,27 +27,19 @@ export function drawBlocks(c, cw, ftp, X, Y, alpha, k, css, edge = 0) {
   }
 }
 
-/** Reduce samples to at most `maxPts` points: bucket means of power (a `win` s rolling mean, 3 by default,
- * when not decimated) and HR (buckets without HR break the line). Keeps a 3-hour ride cheap to draw.
- * Display only: the recorded samples are never changed. */
+/** Reduce samples to at most `maxPts` points: power as a `win` s rolling mean (3 by default), then bucket
+ * means of that and of HR (buckets without HR break the line). Buckets are a fixed number of samples from
+ * the start, so a growing ride only changes its last point (moving edges made the whole line jitter every
+ * second on long rides). Display only: the recorded samples are never changed. */
 export function decimate(smp, maxPts, win = 3) {
-  const n = smp.length, power = [], hr = [];
-  if (n <= maxPts) {
-    let sum = 0;
-    for (let i = 0; i < n; i++) {
-      sum += smp[i][2]; if (i >= win) sum -= smp[i - win][2];
-      const m = sum / Math.min(i + 1, win);
-      power.push([smp[i][1], m]);
-      hr.push(smp[i][4] > 0 ? [smp[i][1], smp[i][4]] : null);
-    }
-    return { power, hr };
-  }
-  const step = n / maxPts;
-  for (let b = 0; b < maxPts; b++) {
-    const i0 = Math.floor(b * step), i1 = Math.min(n, Math.floor((b + 1) * step));
-    if (i1 <= i0) continue;
+  const n = smp.length, power = [], hr = [], k = Math.max(1, Math.ceil(n / Math.max(1, maxPts)));
+  const sm = new Array(n);
+  let sum = 0;
+  for (let i = 0; i < n; i++) { sum += smp[i][2]; if (i >= win) sum -= smp[i - win][2]; sm[i] = sum / Math.min(i + 1, win); }
+  for (let i0 = 0; i0 < n; i0 += k) {
+    const i1 = Math.min(n, i0 + k);
     let ps = 0, hs = 0, hn = 0;
-    for (let i = i0; i < i1; i++) { ps += smp[i][2]; if (smp[i][4] > 0) { hs += smp[i][4]; hn++; } }
+    for (let i = i0; i < i1; i++) { ps += sm[i]; if (smp[i][4] > 0) { hs += smp[i][4]; hn++; } }
     const t = smp[i1 - 1][1];
     power.push([t, ps / (i1 - i0)]);
     hr.push(hn ? [t, hs / hn] : null);
